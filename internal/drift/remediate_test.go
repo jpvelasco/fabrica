@@ -1847,8 +1847,8 @@ func TestRebuildInstanceDesiredState_Horde_FullContract(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected an Ebs block in the mapping, got %v", bdms[0])
 	}
-	if ebs["DeleteOnTermination"] != false {
-		t.Errorf("expected the data volume to keep DeleteOnTermination=false, got %v", ebs["DeleteOnTermination"])
+	if ebs["DeleteOnTermination"] != true {
+		t.Errorf("expected the rebuilt coordinator root to delete with the instance (#758), got %v", ebs["DeleteOnTermination"])
 	}
 }
 

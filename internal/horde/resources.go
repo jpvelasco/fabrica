@@ -36,7 +36,8 @@ func SGDesiredState(plan *CreatePlan) (json.RawMessage, error) {
 // The single block device mapping is the root volume on the AMI's own root
 // device (plan.RootDeviceName), encrypted at launch so the root is protected
 // even when the AMI snapshot is not and account EBS default encryption is
-// off (#513).
+// off (#513). It is deleted with the instance (#758): the coordinator has no
+// separate data volume, so a retained root would be an orphan that keeps billing.
 func InstanceDesiredState(plan *CreatePlan, sgID, userData, instanceProfileName string) (json.RawMessage, error) {
 	spec := ec2state.InstanceSpec{
 		ImageID:         plan.AmiID,
@@ -49,7 +50,7 @@ func InstanceDesiredState(plan *CreatePlan, sgID, userData, instanceProfileName 
 	}
 
 	dsOpts := []ec2state.DesiredStateOption{
-		ec2state.WithDeleteOnTermination(false),
+		ec2state.WithDeleteOnTermination(true),
 		ec2state.WithDeviceName(plan.RootDeviceName),
 		ec2state.WithEncryptedVolume(),
 		ec2state.WithExtraTags("FabricaModule", "horde"),
