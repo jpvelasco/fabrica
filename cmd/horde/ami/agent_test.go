@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -374,6 +375,9 @@ func TestFailIfAbortsOnlyWhenTheCommandSucceeds(t *testing.T) {
 // recorded stub invocations.
 func stubbedStartCheck(t *testing.T, activeState, nRestarts string) (out, calls string, err error) {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the stub commands are POSIX scripts; the validate script only runs on the Linux bake host")
+	}
 	bash := requireBash(t)
 	dir := t.TempDir()
 	logFile := filepath.Join(dir, "calls.log")
@@ -396,7 +400,7 @@ fi
 		}
 	}
 	cmd := exec.Command(bash, "-euo", "pipefail", "-c", agentStartCheckScript())
-	cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"),
+	cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"STUB_LOG="+logFile, "STUB_ACTIVE="+activeState, "STUB_RESTARTS="+nRestarts)
 	b, err := cmd.CombinedOutput()
 	logged, _ := os.ReadFile(logFile)
