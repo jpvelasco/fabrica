@@ -33,7 +33,7 @@ func TestBuildWritesDCVAndSSM(t *testing.T) {
 	c := buildCommand{
 		out: &out,
 		cfg: BuildConfig{
-			BaseImage: "ami-0bdb09211df876db4",
+			BaseImage: "ami-0abcdef1234567890",
 			Region:    "us-west-2",
 			Name:      "fabrica-workstation-dcv",
 			OutputDir: dir,

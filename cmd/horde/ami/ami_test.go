@@ -18,7 +18,7 @@ func newTestCommand(t *testing.T, cfg BuildConfig) (*buildCommand, map[string][]
 		cfg.Region = "us-east-1"
 	}
 	if cfg.BaseImage == "" {
-		cfg.BaseImage = "ami-0c7217cdde317cfec"
+		cfg.BaseImage = "ami-0123456789abcdef0"
 	}
 	written := map[string][]byte{}
 	var out bytes.Buffer
