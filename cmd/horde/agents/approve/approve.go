@@ -5,6 +5,7 @@ package approve
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -204,9 +205,22 @@ func (c command) remote(ctx context.Context, instanceID, script, step string) (h
 		if runCtx.Err() != nil {
 			return horde.EnrollmentReport{}, fmt.Errorf("Horde agent enrollment %s interrupted: %w; re-run 'fabrica horde agents approve' to see what is still pending", step, runCtx.Err())
 		}
-		return horde.EnrollmentReport{}, fmt.Errorf("Horde agent enrollment %s failed on the coordinator; confirm the coordinator is running and its SSM agent is online, then re-run 'fabrica horde agents approve'", step)
+		return horde.EnrollmentReport{}, remoteFailure(step, err)
 	}
 	return horde.ParseEnrollmentOutput(res.Stdout)
+}
+
+// remoteFailure explains a failed remote step. An IAM denial is a fault in the
+// operator's own permissions, raised by the SSM API before anything runs on the
+// coordinator, so its cause is safe to show and tells the operator what to
+// grant. Every other failure keeps the coordinator checklist and omits the
+// cause: the provider error and the script's output can carry coordinator
+// output, which must never reach an error message.
+func remoteFailure(step string, err error) error {
+	if errors.Is(err, cloud.ErrRemoteCommandDenied) {
+		return fmt.Errorf("Horde agent enrollment %s could not run on the coordinator: %w", step, err)
+	}
+	return fmt.Errorf("Horde agent enrollment %s failed on the coordinator; confirm the coordinator is running and its SSM agent is online, then re-run 'fabrica horde agents approve'", step)
 }
 
 // warnIfNoPool notes, in text mode only, that enrollments are handled even

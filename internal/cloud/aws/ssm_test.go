@@ -10,6 +10,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
 	ssmtypes "github.com/aws/aws-sdk-go-v2/service/ssm/types"
+	"github.com/aws/smithy-go"
+	fabricac "github.com/jpvelasco/fabrica/internal/cloud"
 	"github.com/jpvelasco/fabrica/internal/config"
 )
 
@@ -338,5 +340,44 @@ func TestRunCommand_DelayedThenSuccess(t *testing.T) {
 	p := testProviderWithSSM(m)
 	if _, err := p.RunCommand(context.Background(), "i-abc", []string{"echo"}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+var errSSMDenied = &smithy.GenericAPIError{Code: "AccessDeniedException", Message: "User is not authorized to perform: ssm:SendCommand"}
+
+func TestRunCommand_SendAccessDeniedNamesTheAction(t *testing.T) {
+	m := &mockSSM{
+		sendFn: func(context.Context, *ssm.SendCommandInput) (*ssm.SendCommandOutput, error) {
+			return nil, errSSMDenied
+		},
+	}
+	_, err := testProviderWithSSM(m).RunCommand(context.Background(), "i-abc", []string{"echo hi"})
+	if !errors.Is(err, fabricac.ErrRemoteCommandDenied) {
+		t.Fatalf("err = %v, want ErrRemoteCommandDenied", err)
+	}
+	for _, want := range []string{"ssm:SendCommand", "i-abc", "AWS-RunShellScript", "not authorized to perform"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q should contain %q", err, want)
+		}
+	}
+}
+
+// A denied GetCommandInvocation never produces a result, so it must fail on the
+// first call instead of retrying until the 15 minute wait expires.
+func TestRunCommand_GetAccessDeniedFailsFast(t *testing.T) {
+	m := &mockSSM{
+		sendFn: func(context.Context, *ssm.SendCommandInput) (*ssm.SendCommandOutput, error) {
+			return &ssm.SendCommandOutput{Command: &ssmtypes.Command{CommandId: aws.String("cmd-1")}}, nil
+		},
+		getFn: func(context.Context, *ssm.GetCommandInvocationInput) (*ssm.GetCommandInvocationOutput, error) {
+			return nil, errSSMDenied
+		},
+	}
+	_, err := testProviderWithSSM(m).RunCommand(context.Background(), "i-abc", []string{"echo hi"})
+	if !errors.Is(err, fabricac.ErrRemoteCommandDenied) || !strings.Contains(err.Error(), "ssm:GetCommandInvocation") {
+		t.Fatalf("err = %v, want a denied GetCommandInvocation", err)
+	}
+	if m.gets != 1 {
+		t.Errorf("GetCommandInvocation called %d times, want 1", m.gets)
 	}
 }
