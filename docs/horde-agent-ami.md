@@ -53,6 +53,7 @@ Then follow `horde-agent-ami/build-guide.md`. The generator enforces:
 - `--install native`, an `s3://…zip` URI, and a 64-hex `--agent-sha256`. There is no default hash. A `.tar.gz` is rejected: Horde 5.8.4 publishes the agent as a zip.
 - `HordeAgent.zip` is checked with `sha256sum -c` before anything is unpacked, then `unzip`ed root-owned under `/opt/horde-agent` with no group or other write bits.
 - The .NET 10 ASP.NET Core runtime (`aspnetcore-runtime-10.0`) from Canonical's dotnet backports PPA, pinned by fingerprint. The Microsoft apt feed has no .NET 10 for Ubuntu 22.04.
+- The p4 CLI (`helix-cli`) from Perforce's signed apt repository, pinned by the same key fingerprint the Perforce module trusts, and the libraries UnrealEditor-Cmd links against (`libatk1.0-0`, `libatk-bridge2.0-0`, `libatspi2.0-0`, `libcairo2`, `libgbm1`, `libpango-1.0-0`, `libxkbcommon0`, `libxcomposite1`, `libxdamage1`, `libxfixes3`, `libxrandr2`, `libasound2`). The Linux JobDriver drives Perforce workspaces through the `p4` executable, so a Perforce-backed job's first lease (the workspace conform) fails without it. The validate phase runs `p4 -V` and `dpkg -s` over the libraries.
 - A nologin `horde-agent` service user that owns its home, `/var/lib/horde-agent` (mode 0750). `/opt/horde-agent/Data` and that home are the only writable paths.
 - `horde-agent.service` runs as `User=horde-agent` with `NoNewPrivileges=true`, `ProtectSystem=strict`, `PrivateTmp=true`, and `ReadWritePaths=` those two paths. It is enabled but not started by the install step.
 - The contract marker `/etc/horde/fabrica-native-agent-contract` (contents `1`).
@@ -63,6 +64,42 @@ from `WorkingDirectory=/opt/horde-agent/Data`. This is the framework-dependent
 5.8.4 layout that Epic's agent guide documents; the stock package has no native executable.
 
 Set the resulting AMI as `horde.agents.amiId` in `fabrica.yaml`.
+
+### Running Perforce-backed UE jobs
+
+The generated AMI carries the p4 CLI and the cooker libraries. Three things
+depend on your pool rather than the image:
+
+- **Root volume size.** The AMI's root is 50 GiB. A UE 5.8 stream sync alone
+  is about 100 GB before intermediates, so set `horde.agents.volumeSize` (GiB)
+  or pass `--volume-size` to `fabrica horde agents create`. The size is
+  applied at launch and the filesystem grows on boot; leave it unset to keep
+  the AMI's size.
+- **Extra writable paths.** `ProtectSystem=strict` makes everything read-only
+  except `/opt/horde-agent/Data` and `/var/lib/horde-agent`. The agent's home is
+  `/var/lib/horde-agent`, so `~/.config` and `~/.cache` are already writable.
+  A job that writes elsewhere, such as a shared DDC mount at `/mnt/<ddc>`,
+  needs a drop-in on top of the generated unit instead of an edit to it.
+  `ReadWritePaths=` in a drop-in adds to the list:
+
+  ```ini
+  # /etc/systemd/system/horde-agent.service.d/job-paths.conf
+  [Service]
+  ReadWritePaths=/mnt/ddc
+  LimitNOFILE=1048576
+  After=remote-fs.target
+  ```
+
+  Bake it into a layer on top of the generated AMI (or write it from user
+  data), then `systemctl daemon-reload`.
+- **The agent package source.** Step 1 downloads `HordeAgent.zip` from the
+  coordinator's `/api/v1/agentsoftware/default/zip`. A Horde server image
+  built from Epic's `HordeServer/Dockerfile` registers no agent tool, so that
+  endpoint returns 404. In that case build the package from the Horde source
+  instead: `dotnet publish` the HordeAgent project with
+  `--self-contained false`, publish the JobDriver project (`Drivers/JobDriver`)
+  into a `JobDriver/` directory beside `HordeAgent.dll`, zip the result, and
+  continue from the `sha256sum` step.
 
 ---
 
@@ -454,6 +491,19 @@ fabrica horde agents create --ami-id ami-agent-456 --yes
 **Important:** `horde.amiId` and `horde.agents.amiId` are independent. Fabrica
 fails `agents create` with a clear error if `horde.agents.amiId` is not set —
 it does **not** silently fall back to the coordinator AMI.
+
+### Root volume size
+
+```yaml
+horde:
+  agents:
+    volumeSize: 500   # GiB; unset keeps the AMI's own root size
+```
+
+`--volume-size` on `fabrica horde agents create` overrides the key. Fabrica
+reads the AMI's root device to apply the size to the real root, and refuses to
+launch if it cannot (an instance-store AMI, or a provider that cannot inspect
+AMIs). The value must be at least the AMI's root size, which EC2 enforces.
 
 ### Placement (VPC/subnet)
 

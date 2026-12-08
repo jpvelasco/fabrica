@@ -73,6 +73,7 @@ perforce: {}
 #   agents:
 #     caPath: /etc/horde/tls/ca-bundle.pem  # already present in native agent AMI
 #     spot: false                 # estimate-only discount; Fabrica does not request Spot capacity
+#     volumeSize: 500             # root volume in GiB; unset keeps the AMI's own size (50 on the generated agent AMI)
 #     # Place the agent pool explicitly (set together). When both are empty
 #     # the pool follows the coordinator's placement, falling back to the
 #     # account default VPC.

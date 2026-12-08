@@ -654,3 +654,47 @@ func TestAgentInstanceTagSpecificationsWithoutOperatorTags(t *testing.T) {
 		assertIdentityTags(t, rt, specs[rt], "fabrica-horde-agent")
 	}
 }
+
+func TestLaunchTemplateRootVolumeOverride(t *testing.T) {
+	plan := newTestAgentsPlan()
+	plan.VolumeSize = 1000
+	plan.RootDeviceName = "/dev/sda1"
+	ds, err := LaunchTemplateDesiredState(plan, "sg-agent123", "dXNlci1kYXRh")
+	if err != nil {
+		t.Fatalf("LaunchTemplateDesiredState: %v", err)
+	}
+	var doc struct {
+		LaunchTemplateData struct {
+			BlockDeviceMappings []struct {
+				DeviceName string
+				Ebs        struct{ VolumeSize int }
+			}
+		}
+	}
+	if err := json.Unmarshal(ds, &doc); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	maps := doc.LaunchTemplateData.BlockDeviceMappings
+	if len(maps) != 1 || maps[0].DeviceName != "/dev/sda1" || maps[0].Ebs.VolumeSize != 1000 {
+		t.Errorf("BlockDeviceMappings = %+v, want one 1000 GiB mapping on /dev/sda1", maps)
+	}
+}
+
+func TestLaunchTemplateKeepsAMIRootWhenVolumeSizeUnset(t *testing.T) {
+	ds, err := LaunchTemplateDesiredState(newTestAgentsPlan(), "sg-agent123", "dXNlci1kYXRh")
+	if err != nil {
+		t.Fatalf("LaunchTemplateDesiredState: %v", err)
+	}
+	if strings.Contains(string(ds), "BlockDeviceMappings") {
+		t.Errorf("an unset volumeSize must leave the AMI's root alone, got:\n%s", ds)
+	}
+}
+
+func TestLaunchTemplateRefusesVolumeSizeWithoutRootDevice(t *testing.T) {
+	plan := newTestAgentsPlan()
+	plan.VolumeSize = 1000
+	_, err := LaunchTemplateDesiredState(plan, "sg-agent123", "dXNlci1kYXRh")
+	if err == nil || !strings.Contains(err.Error(), "root device") {
+		t.Fatalf("err = %v, want a refusal naming the unknown root device", err)
+	}
+}

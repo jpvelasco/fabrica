@@ -87,18 +87,30 @@ func AgentInstanceProfileDesiredState(plan *AgentsCreatePlan) (json.RawMessage, 
 // TagSpecifications below are the correct place for launch template tags.
 // Subnets are not part of launch template data — they are specified by the ASG.
 func LaunchTemplateDesiredState(plan *AgentsCreatePlan, sgID, userData string) (json.RawMessage, error) {
+	data := map[string]any{
+		"ImageId":            plan.AmiID,
+		"InstanceType":       plan.InstanceType,
+		"IamInstanceProfile": map[string]any{"Name": plan.InstanceProfileName},
+		"SecurityGroupIds":   []string{sgID},
+		"UserData":           userData,
+		"MetadataOptions":    map[string]any{"HttpTokens": "required", "HttpPutResponseHopLimit": 1},
+		"TagSpecifications":  agentTagSpecifications(plan),
+	}
+	if plan.VolumeSize > 0 {
+		// A mapping on a guessed device would attach a second volume and leave
+		// the real root at the AMI's size, so an unknown root device refuses.
+		if plan.RootDeviceName == "" {
+			return nil, fmt.Errorf("horde.agents.volumeSize is set but the root device of horde.agents.amiId %s is unknown, so the root volume cannot be resized; refusing to launch", plan.AmiID)
+		}
+		data["BlockDeviceMappings"] = []map[string]any{{
+			"DeviceName": plan.RootDeviceName,
+			"Ebs":        map[string]any{"VolumeSize": plan.VolumeSize},
+		}}
+	}
 	doc := map[string]any{
 		"LaunchTemplateName": plan.LaunchTemplateName,
 		"TagSpecifications":  []map[string]any{{"ResourceType": "launch-template", "Tags": agentResourceTags(plan, plan.LaunchTemplateName)}},
-		"LaunchTemplateData": map[string]any{
-			"ImageId":            plan.AmiID,
-			"InstanceType":       plan.InstanceType,
-			"IamInstanceProfile": map[string]any{"Name": plan.InstanceProfileName},
-			"SecurityGroupIds":   []string{sgID},
-			"UserData":           userData,
-			"MetadataOptions":    map[string]any{"HttpTokens": "required", "HttpPutResponseHopLimit": 1},
-			"TagSpecifications":  agentTagSpecifications(plan),
-		},
+		"LaunchTemplateData": data,
 	}
 
 	return json.Marshal(doc)

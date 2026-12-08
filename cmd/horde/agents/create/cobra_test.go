@@ -467,6 +467,39 @@ func TestAgentsCreateMinSizeZeroOverridesConfig(t *testing.T) {
 	}
 }
 
+// TestAgentsCreateVolumeSizeFlagOverridesConfig verifies --volume-size wins
+// over horde.agents.volumeSize and reaches the plan.
+func TestAgentsCreateVolumeSizeFlagOverridesConfig(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	testutil.WriteStateFile(t, dir, coordinatorStateJSON())
+
+	cfg := config.Defaults()
+	cfg.State.Bucket = "fabrica-state-test"
+	cfg.State.Table = "fabrica-locks-test"
+	cfg.Horde.Agents.AmiID = "ami-agent123"
+	cfg.Horde.Agents.VolumeSize = 100
+	provider := &testutil.TestProvider{
+		GetResources: map[string]cloud.Resource{
+			cloud.TypeAWSEC2Instance: {
+				Identifier:  "i-coordinator",
+				ActualState: mustJSON(map[string]any{"PrivateIpAddress": "10.0.1.50"}),
+			},
+		},
+	}
+	vpcProvider := &vpcTestProvider{TestProvider: provider, vpcID: "vpc-test", subnetID: "subnet-test"}
+	rt := globals.Runtime{Config: cfg, Provider: vpcProvider}
+	runtimeSource := func() (globals.Runtime, error) { return rt, nil }
+
+	got, err := runAgentsCreate(t, runtimeSource, "--dry-run", "--volume-size", "750")
+	if err != nil {
+		t.Fatalf("dry-run failed: %v", err)
+	}
+	if v := fieldAfter(got, "Root volume:"); v != "750 GiB" {
+		t.Errorf("Root volume = %q, want 750 GiB (--volume-size must override configured 100)", v)
+	}
+}
+
 // fieldAfter returns the trimmed remainder of the first line containing label.
 func fieldAfter(out, label string) string {
 	for _, line := range strings.Split(out, "\n") {
