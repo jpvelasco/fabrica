@@ -3,6 +3,7 @@ package ami
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -327,7 +328,7 @@ func TestAgentBakeNeverStartsTheAgent(t *testing.T) {
 // set -e ignores a failing command that is negated with a bare !, so a check
 // written that way cannot fail the bake unless it happens to be the last line.
 func TestAgentValidateScriptHasNoBareNegation(t *testing.T) {
-	for _, line := range strings.Split(agentValidateScript(), "\n") {
+	for line := range strings.SplitSeq(agentValidateScript(), "\n") {
 		if strings.HasPrefix(strings.TrimSpace(line), "! ") {
 			t.Errorf("validate line %q negates with a bare !, which set -e ignores; use failIf", line)
 		}
@@ -343,18 +344,20 @@ func TestAgentValidateStartsTheUnitBeforeCheckingItIsStopped(t *testing.T) {
 	}
 }
 
-func requireBash(t *testing.T) string {
+func requireBash(t *testing.T) {
 	t.Helper()
-	bash, err := exec.LookPath("bash")
-	if err != nil {
+	if _, err := exec.LookPath("bash"); err != nil {
 		t.Skip("bash not available")
 	}
-	return bash
 }
 
+// runBash feeds script to bash on stdin and returns the combined output.
 func runBash(t *testing.T, script string) (string, error) {
 	t.Helper()
-	out, err := exec.Command(requireBash(t), "-euo", "pipefail", "-c", script).CombinedOutput()
+	requireBash(t)
+	cmd := exec.Command("bash", "-euo", "pipefail")
+	cmd.Stdin = strings.NewReader(script)
+	out, err := cmd.CombinedOutput()
 	return string(out), err
 }
 
@@ -369,42 +372,39 @@ func TestFailIfAbortsOnlyWhenTheCommandSucceeds(t *testing.T) {
 	}
 }
 
-// stubbedStartCheck runs the validate start check with stub systemctl,
-// journalctl, sleep, and find first on PATH, so the polling loop is exercised
-// without systemd or a real agent. It returns the script output and the
-// recorded stub invocations.
+// stubbedStartCheck runs the validate start check with systemctl, journalctl,
+// sleep, and find replaced by shell functions, so the polling loop is exercised
+// without systemd or a real agent. The stubs report each call on stderr as a
+// "CALL ..." line (the script captures systemctl's stdout, so stdout would
+// corrupt the state it reads). It returns the script output and the recorded
+// calls, in order.
 func stubbedStartCheck(t *testing.T, activeState, nRestarts string) (out, calls string, err error) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
-		t.Skip("the stub commands are POSIX scripts; the validate script only runs on the Linux bake host")
+		t.Skip("the validate script only runs on the Linux bake host")
 	}
-	bash := requireBash(t)
-	dir := t.TempDir()
-	logFile := filepath.Join(dir, "calls.log")
-	record := "#!/bin/bash\necho \"$(basename \"$0\") $*\" >> \"$STUB_LOG\"\n"
-	stubs := map[string]string{
-		"journalctl": record,
-		"sleep":      record,
-		"find":       record,
-		"systemctl": record + `if [ "$1" = show ]; then
-  case "$*" in
-    *ActiveState*) echo "$STUB_ACTIVE" ;;
-    *NRestarts*) echo "$STUB_RESTARTS" ;;
-  esac
-fi
-`,
-	}
-	for name, body := range stubs {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o700); err != nil {
-			t.Fatal(err)
+	prelude := fmt.Sprintf(`record() { echo "CALL $*" >&2; }
+journalctl() { record journalctl "$@"; }
+sleep() { record sleep "$@"; }
+find() { record find "$@"; }
+systemctl() {
+  record systemctl "$@"
+  if [ "$1" = show ]; then
+    case "$*" in
+      *ActiveState*) echo '%s' ;;
+      *NRestarts*) echo '%s' ;;
+    esac
+  fi
+}
+`, activeState, nRestarts)
+	out, err = runBash(t, prelude+agentStartCheckScript())
+	var recorded []string
+	for line := range strings.SplitSeq(out, "\n") {
+		if call, ok := strings.CutPrefix(line, "CALL "); ok {
+			recorded = append(recorded, call)
 		}
 	}
-	cmd := exec.Command(bash, "-euo", "pipefail", "-c", agentStartCheckScript())
-	cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"),
-		"STUB_LOG="+logFile, "STUB_ACTIVE="+activeState, "STUB_RESTARTS="+nRestarts)
-	b, err := cmd.CombinedOutput()
-	logged, _ := os.ReadFile(logFile)
-	return string(b), string(logged), err
+	return out, strings.Join(recorded, "\n"), err
 }
 
 func TestAgentStartCheck(t *testing.T) {
