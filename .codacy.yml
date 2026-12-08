@@ -1,7 +1,2 @@
 ---
-exclude_paths:
-  - "**/*_test.go"
-engines:
-  gosec:
-    exclude_paths:
-      - "**/*_test.go"
+exclude_paths: []

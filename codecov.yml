@@ -1,14 +1,15 @@
 # Codecov configuration. See https://docs.codecov.com/docs/codecov-yaml
 #
-# Upload: every Test matrix leg (ubuntu/windows/macos) in .github/workflows/ci.yml,
-# via OIDC (no stored token); Codecov merges the legs.
+# Upload: each OS test job sends tokenless public-PR reports. On default-branch
+# pushes, the separate coverage-upload job uses OIDC. No PR job receives an
+# upload secret or id-token permission.
 # CI must send override_commit/override_branch on every run (including push to
-# main) so Codecov stores base reports — otherwise PRs hit "Missing base commit"
-# / "Coverage data is unknown" (docs.codecov.com/docs/error-reference).
+# the default branch) so Codecov stores base reports — otherwise PRs hit
+# "Missing base commit" / "Coverage data is unknown" (docs.codecov.com/docs/error-reference).
 #
 # PR visibility: Codecov GitHub App posts `codecov/patch` + often a PR comment
-# only after BOTH base (main) and head reports process. Soft gate — NOT in the
-# ruleset required checks (see .github/GITHUB_SETTINGS.md).
+# only after BOTH base and head reports process. Soft gate — keep it OUT of the
+# ruleset required checks so App lag/outage cannot deadlock merges.
 #
 # Gates:
 #   - project: overall coverage may not drop more than the threshold vs base
@@ -30,6 +31,7 @@ github_checks:
 
 # Virtual coverage groupings by path — no upload changes required. Lets the
 # dashboard and PR comment break coverage down by architectural layer.
+# Adjust the component paths to match this repo's package layout.
 component_management:
   default_rules:
     statuses:
@@ -54,4 +56,3 @@ comment:
 # Paths excluded from coverage math.
 ignore:
   - "**/*_test.go"
-  - "cmd/internal/testutil/*.go"  # test-framework generators — coverage attributed to callers
