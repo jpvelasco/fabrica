@@ -144,6 +144,10 @@ type HordeAgentsConfig struct {
 	Scaling  HordeAgentsScalingConfig `mapstructure:"scaling"        yaml:"scaling"`
 	// InstanceProfile names a pre-created instance profile for the agent pool (name or ARN).
 	InstanceProfile string `mapstructure:"instanceProfile" yaml:"instanceProfile,omitempty"`
+	// VolumeSize is the agent root volume in GiB. Zero keeps the AMI's own root
+	// size; a larger value is applied at launch (the filesystem grows on boot),
+	// so a UE stream sync does not need a different AMI.
+	VolumeSize int `mapstructure:"volumeSize" yaml:"volumeSize,omitempty"`
 }
 
 // HordeAgentsScalingConfig holds queue-based autoscaling settings for the

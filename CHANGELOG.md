@@ -7,9 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`horde.agents.volumeSize` and `horde agents create --volume-size` size the agent root volume (#761).** The generated agent AMI's root is 50 GiB, which a UE 5.8 stream sync (about 100 GB before intermediates) does not fit. The size is applied at launch as a launch-template mapping on the AMI's own root device, read at create time, and the filesystem grows on boot. Unset keeps the AMI's size. Create refuses before any write if the AMI's root device cannot be read.
+
 ### Fixed
 
 - **The generated Horde agent AMI now starts its agent (#760).** The bake created the `horde-agent` home root-owned, so .NET 10 could not create `$HOME/.dotnet` for the agent's single-instance named mutex and `horde-agent.service` aborted on every start. The service user now owns its home, the whole home is in `ReadWritePaths=`, and the unit has `PrivateTmp=true`. The validate phase starts the unit once and fails the bake, with the unit status and journal, unless it stays active for 10 seconds; it then stops the unit and clears what the run wrote. The two `! cmd` validate checks are now explicit `if … exit 1` blocks, because `set -e` ignores a negated command. **Agent AMIs baked with 0.8.0 must be rebaked.**
+- **The generated Horde agent AMI can now run Perforce-backed UE jobs (#761).** The bake installs the p4 CLI (`helix-cli`) from Perforce's signed repository, pinned by the fingerprint the Perforce module already trusts, and the shared libraries UnrealEditor-Cmd needs (`libatk1.0-0` and eleven more). Without p4 the agent's first lease, the workspace conform, failed; without the libraries the cooker exited 127. The validate phase checks both. [docs/horde-agent-ami.md](docs/horde-agent-ami.md#running-perforce-backed-ue-jobs) now covers extra `ReadWritePaths=` through a systemd drop-in and building the agent package from source when the coordinator registers no agent tool. **Agent AMIs baked before this change must be rebaked to run Perforce jobs.**
 
 ## [0.8.0] - 2026-11-23
 

@@ -937,3 +937,60 @@ func TestPrintPostCreate_WithScaling(t *testing.T) {
 		t.Error("post create should mention metric name")
 	}
 }
+
+func TestResolveRootDevice(t *testing.T) {
+	image := func(name, typ string) func(context.Context, string) (cloud.ImageInfo, error) {
+		return func(context.Context, string) (cloud.ImageInfo, error) {
+			return cloud.ImageInfo{RootDeviceName: name, RootDeviceType: typ}, nil
+		}
+	}
+	tests := []struct {
+		name    string
+		size    int
+		dryRun  bool
+		inspect func(context.Context, string) (cloud.ImageInfo, error)
+		want    string
+		wantErr string
+	}{
+		{name: "no override skips inspection", size: 0, inspect: func(context.Context, string) (cloud.ImageInfo, error) {
+			t.Error("inspected the AMI without a volume size")
+			return cloud.ImageInfo{}, nil
+		}},
+		{name: "reads the root device", size: 1000, inspect: image("/dev/sda1", "ebs"), want: "/dev/sda1"},
+		{name: "inspection error", size: 1000, wantErr: "inspecting horde.agents.amiId ami-agent", inspect: func(context.Context, string) (cloud.ImageInfo, error) {
+			return cloud.ImageInfo{}, fmt.Errorf("denied")
+		}},
+		{name: "instance-store root", size: 1000, inspect: image("/dev/sda1", "instance-store"), wantErr: "EBS-backed"},
+		{name: "provider cannot inspect refuses", size: 1000, wantErr: "refusing to launch"},
+		{name: "provider cannot inspect dry run", size: 1000, dryRun: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			plan := &horde.AgentsCreatePlan{AmiID: "ami-agent", VolumeSize: tt.size}
+			c := command{dryRun: tt.dryRun, inspectImage: tt.inspect}
+			err := c.resolveRootDevice(context.Background(), plan)
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("err = %v, want containing %q", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if plan.RootDeviceName != tt.want {
+				t.Errorf("RootDeviceName = %q, want %q", plan.RootDeviceName, tt.want)
+			}
+		})
+	}
+}
+
+func TestRootVolumeFields(t *testing.T) {
+	if got := rootVolumeFields(&horde.AgentsCreatePlan{}); got != nil {
+		t.Errorf("unset volume size should add no plan row, got %v", got)
+	}
+	got := rootVolumeFields(&horde.AgentsCreatePlan{VolumeSize: 1000})
+	if len(got) != 1 || got[0].Key != "Root volume" || got[0].Value != "1000 GiB" {
+		t.Errorf("rootVolumeFields = %v, want a 1000 GiB Root volume row", got)
+	}
+}

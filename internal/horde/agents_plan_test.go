@@ -496,3 +496,20 @@ var _ cloud.VPCResolver = (*testutilVPCResolver)(nil)
 func (r *testutilVPCResolver) ResolveDefaultVPC(_ context.Context) (string, string, error) {
 	return r.vpcID, r.subnetID, r.err
 }
+
+func TestNewAgentsCreatePlanVolumeSize(t *testing.T) {
+	resolver := &testutilVPCResolver{vpcID: "vpc-test", subnetID: "subnet-test"}
+	coord := CoordinatorRef{PrivateIP: "10.0.1.10", Port: 5000, SGID: "sg-coord123"}
+	plan, err := NewAgentsCreatePlan(context.Background(), naming.Default, config.HordeAgentsConfig{AmiID: "ami-agent123", VolumeSize: 1000}, coord, "123456789012", "us-east-1", resolver)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if plan.VolumeSize != 1000 {
+		t.Errorf("VolumeSize = %d, want 1000", plan.VolumeSize)
+	}
+	_, err = NewAgentsCreatePlan(context.Background(), naming.Default, config.HordeAgentsConfig{AmiID: "ami-agent123", VolumeSize: -1}, coord, "123456789012", "us-east-1", resolver)
+	if err == nil {
+		t.Fatal("expected an error for a negative volumeSize")
+	}
+	assert.Contains(t, err.Error(), "horde.agents.volumeSize")
+}

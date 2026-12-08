@@ -59,9 +59,15 @@ type AgentsCreatePlan struct {
 	MinSize         int
 	DesiredCapacity int
 	MaxSize         int
-	VPCID           string
-	SubnetID        string
-	DefaultVPC      bool
+	// VolumeSize is the requested root volume in GiB; zero keeps the AMI's size.
+	VolumeSize int
+	// RootDeviceName is the AMI's root device, read at create time. It is
+	// required when VolumeSize is set, because the size override is a block
+	// device mapping on that device.
+	RootDeviceName string
+	VPCID          string
+	SubnetID       string
+	DefaultVPC     bool
 	// CoordinatorPrivateIP is the private IP of the Horde coordinator that
 	// agents will enroll against. Resolved from Cloud Control at command time.
 	CoordinatorPrivateIP string
@@ -149,6 +155,9 @@ func NewAgentsCreatePlan(ctx context.Context, prefix naming.Prefix, cfg config.H
 	if minSize > maxSize {
 		return nil, fmt.Errorf("agents minSize (%d) must not exceed maxSize (%d)", minSize, maxSize)
 	}
+	if cfg.VolumeSize < 0 {
+		return nil, fmt.Errorf("horde.agents.volumeSize (%d) must not be negative. Set the root volume in GiB, or leave it unset to keep the AMI's size", cfg.VolumeSize)
+	}
 
 	port := coord.Port
 	if port <= 0 {
@@ -206,6 +215,7 @@ func NewAgentsCreatePlan(ctx context.Context, prefix naming.Prefix, cfg config.H
 		MinSize:              minSize,
 		DesiredCapacity:      desiredCapacity,
 		MaxSize:              maxSize,
+		VolumeSize:           cfg.VolumeSize,
 		VPCID:                vpcID,
 		SubnetID:             subnetID,
 		DefaultVPC:           defaultVPC,

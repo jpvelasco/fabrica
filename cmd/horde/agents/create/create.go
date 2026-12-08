@@ -14,6 +14,7 @@ import (
 	"github.com/jpvelasco/fabrica/internal/cloud"
 	"github.com/jpvelasco/fabrica/internal/config"
 	fabricacost "github.com/jpvelasco/fabrica/internal/cost"
+	"github.com/jpvelasco/fabrica/internal/ec2state"
 	"github.com/jpvelasco/fabrica/internal/horde"
 	"github.com/jpvelasco/fabrica/internal/oplog"
 	"github.com/jpvelasco/fabrica/internal/prompt"
@@ -33,6 +34,7 @@ type command struct {
 	amiID        string
 	instanceType string
 	minSize      int
+	volumeSize   int
 	// minSizeSet distinguishes an explicit --min-size 0 from an omitted flag,
 	// so zero can override a nonzero config value.
 	minSizeSet bool
@@ -53,6 +55,7 @@ type command struct {
 	createResource func(ctx context.Context, r *cloud.Resource) error
 	deleteResource func(ctx context.Context, r *cloud.Resource) error
 	getResource    func(ctx context.Context, r *cloud.Resource) error
+	inspectImage   func(ctx context.Context, imageID string) (cloud.ImageInfo, error)
 }
 
 // New returns the "horde agents create" subcommand.
@@ -60,6 +63,7 @@ func New(runtimeSource globals.RuntimeSource, optionsSource globals.OptionsSourc
 	var amiID string
 	var instanceType string
 	var minSize int
+	var volumeSize int
 	var desiredCap int
 	var maxSize int
 	var scalingEnabled bool
@@ -126,6 +130,7 @@ without making any AWS calls.`,
 				amiID:             amiID,
 				instanceType:      instanceType,
 				minSize:           minSize,
+				volumeSize:        volumeSize,
 				minSizeSet:        cmd.Flags().Changed("min-size"),
 				desiredCap:        desiredCap,
 				maxSize:           maxSize,
@@ -142,6 +147,9 @@ without making any AWS calls.`,
 				c.createResource = rt.Provider.Resources().Create
 				c.deleteResource = rt.Provider.Resources().Delete
 				c.getResource = rt.Provider.Resources().Get
+				if insp, ok := rt.Provider.(cloud.ImageInspector); ok {
+					c.inspectImage = insp.DescribeImage
+				}
 			}
 			return c.run(cmd.Context())
 		},
@@ -150,6 +158,7 @@ without making any AWS calls.`,
 	cmd.Flags().StringVar(&amiID, "ami-id", "", "Agent AMI ID (required, overrides horde.agents.amiId)")
 	cmd.Flags().StringVar(&instanceType, "instance-type", "", "EC2 instance type (default: c7i.xlarge)")
 	cmd.Flags().IntVar(&minSize, "min-size", 0, "Minimum ASG size (default: 0)")
+	cmd.Flags().IntVar(&volumeSize, "volume-size", 0, "Root volume size in GiB (default: the AMI's own size; overrides horde.agents.volumeSize)")
 	cmd.Flags().IntVar(&desiredCap, "desired-capacity", 0, "Desired ASG capacity (default: 1)")
 	cmd.Flags().IntVar(&maxSize, "max-size", 0, "Maximum ASG size (default: 2)")
 	cmd.Flags().BoolVar(&scalingEnabled, "scaling-enabled", false, "Enable queue-based autoscaling (CloudWatch alarms + scaling policy)")
@@ -178,6 +187,9 @@ func (c command) run(ctx context.Context) error {
 	}
 	if c.instanceType != "" {
 		agentsCfg.InstanceType = c.instanceType
+	}
+	if c.volumeSize > 0 {
+		agentsCfg.VolumeSize = c.volumeSize
 	}
 	if c.desiredCap > 0 {
 		agentsCfg.DesiredCapacity = c.desiredCap
@@ -244,6 +256,9 @@ func (c command) run(ctx context.Context) error {
 		return err
 	}
 	plan.CAPath = agentsCfg.CAPath
+	if err := c.resolveRootDevice(ctx, plan); err != nil {
+		return err
+	}
 	plan.CoordinatorPort, plan.CoordinatorGRPCPort = plan.Connection.Port, plan.Connection.GRPCPort
 
 	// Check if agents are already provisioned.
@@ -284,6 +299,38 @@ func (c command) run(ctx context.Context) error {
 	}
 
 	return c.applyCreate(ctx, st, plan)
+}
+
+// resolveRootDevice reads the AMI's root device when a root volume size is
+// requested, so the override lands on the real root. A provider that cannot
+// inspect AMIs leaves the device empty, which only a dry run tolerates.
+func (c command) resolveRootDevice(ctx context.Context, plan *horde.AgentsCreatePlan) error {
+	if plan.VolumeSize <= 0 {
+		return nil
+	}
+	if c.inspectImage != nil {
+		info, err := c.inspectImage(ctx, plan.AmiID)
+		if err != nil {
+			return fmt.Errorf("inspecting horde.agents.amiId %s: %w", plan.AmiID, err)
+		}
+		plan.RootDeviceName, err = ec2state.RootDeviceFor("horde.agents.amiId", plan.AmiID, info.RootDeviceName, info.RootDeviceType)
+		if err != nil {
+			return err
+		}
+	}
+	if plan.RootDeviceName == "" && !c.dryRun {
+		return fmt.Errorf("cannot read the root device of horde.agents.amiId %s (the provider cannot inspect AMIs), so horde.agents.volumeSize cannot be applied; refusing to launch. Unset horde.agents.volumeSize to keep the AMI's size", plan.AmiID)
+	}
+	return nil
+}
+
+// rootVolumeFields is the plan row for a root volume override, empty when the
+// AMI's own size is kept.
+func rootVolumeFields(plan *horde.AgentsCreatePlan) []provision.PlanField {
+	if plan.VolumeSize <= 0 {
+		return nil
+	}
+	return []provision.PlanField{{Key: "Root volume", Value: fmt.Sprintf("%d GiB", plan.VolumeSize)}}
 }
 
 // resolveCoordinator returns the live coordinator details the agent pool
@@ -676,6 +723,7 @@ func (c command) printDryRun(plan *horde.AgentsCreatePlan, warnings []string) {
 		{Key: "Desired capacity", Value: fmt.Sprintf("%d", plan.DesiredCapacity)},
 		{Key: "Max size", Value: fmt.Sprintf("%d", plan.MaxSize)},
 	}
+	extraFields = append(extraFields, rootVolumeFields(plan)...)
 	if plan.VPCID != "" {
 		extraFields = append(extraFields, provision.PlanField{Key: "Placement", Value: plan.VPCID + " / " + plan.SubnetID})
 	}
@@ -724,6 +772,7 @@ func (c command) printApplyPlan(plan *horde.AgentsCreatePlan) {
 		{Key: "Coordinator", Value: fmt.Sprintf("%s:%d", plan.CoordinatorPrivateIP, plan.CoordinatorPort)},
 		{Key: "Capacity", Value: fmt.Sprintf("%d/%d/%d (min/desired/max)", plan.MinSize, plan.DesiredCapacity, plan.MaxSize)},
 	}
+	fields = append(fields, rootVolumeFields(plan)...)
 	if plan.VPCID != "" {
 		fields = append(fields, provision.PlanField{Key: "Placement", Value: plan.VPCID + " / " + plan.SubnetID})
 	}
