@@ -79,7 +79,7 @@ func TestInstanceDesiredStateShape(t *testing.T) {
 	ec2state.AssertStringField(t, doc, "UserData", "dXNlcmRhdGE=")
 	ec2state.AssertSGID(t, doc, "sg-abc123")
 	ec2state.AssertIMDSv2(t, doc)
-	ec2state.AssertEBS(t, doc, 100, false)
+	ec2state.AssertEBS(t, doc, 100, true)
 
 	if _, has := doc["IamInstanceProfile"]; has {
 		t.Error("IamInstanceProfile should not be present when empty")

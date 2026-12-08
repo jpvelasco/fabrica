@@ -332,7 +332,7 @@ Requires VPN or same-VPC access; no public IP is assigned in V1.
 
 #### `fabrica horde destroy`
 
-Permanently deletes the Horde coordinator and its AWS resources in reverse-creation order (EC2 instance, then security group). State is updated after each deletion, so a partial failure leaves a recoverable record and re-running skips resources already gone. Typed-phrase confirmation; `--yes` to skip, `--dry-run` to preview.
+Permanently deletes the Horde coordinator and its AWS resources in reverse-creation order (EC2 instance, then security group). State is updated after each deletion, so a partial failure leaves a recoverable record and re-running skips resources already gone. The coordinator's root volume (MongoDB data and Horde configuration) is deleted with the instance. A coordinator created with 0.8.0 or earlier launched with that volume retained, so destroying it leaves an `available` volume tagged `FabricaModule=horde` that keeps billing: find it with `aws ec2 describe-volumes --filters Name=status,Values=available Name=tag:FabricaModule,Values=horde` and delete it once you no longer need the data. Typed-phrase confirmation; `--yes` to skip, `--dry-run` to preview.
 
 #### `fabrica horde ami build`
 
