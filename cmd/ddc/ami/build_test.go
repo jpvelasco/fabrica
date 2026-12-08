@@ -16,7 +16,7 @@ func TestBuildWritesGuide(t *testing.T) {
 	var out bytes.Buffer
 	c := buildCommand{
 		out:       &out,
-		cfg:       BuildConfig{BaseImage: "ami-0c7217cdde317cfec", Region: "us-east-1", Backend: "zen", OutputDir: "out"},
+		cfg:       BuildConfig{BaseImage: "ami-0123456789abcdef0", Region: "us-east-1", Backend: "zen", OutputDir: "out"},
 		writeFile: os.WriteFile,
 		mkdirAll:  os.MkdirAll,
 	}
@@ -37,7 +37,7 @@ func TestBuildDryRunAndDefaultDir(t *testing.T) {
 	var out bytes.Buffer
 	c := buildCommand{
 		out: &out,
-		cfg: BuildConfig{BaseImage: "ami-0c7217cdde317cfec", Region: "us-west-2", Backend: "scylla", DryRun: true},
+		cfg: BuildConfig{BaseImage: "ami-0123456789abcdef0", Region: "us-west-2", Backend: "scylla", DryRun: true},
 	}
 	if err := c.run(); err != nil {
 		t.Fatal(err)
@@ -61,7 +61,7 @@ func TestBuildDryRunAndDefaultDir(t *testing.T) {
 func TestBuildWriteErrors(t *testing.T) {
 	c := buildCommand{
 		out:      ioDiscard(),
-		cfg:      BuildConfig{BaseImage: "ami-0c7217cdde317cfec", Region: "us-east-1", Backend: "zen", OutputDir: "x"},
+		cfg:      BuildConfig{BaseImage: "ami-0123456789abcdef0", Region: "us-east-1", Backend: "zen", OutputDir: "x"},
 		mkdirAll: func(string, os.FileMode) error { return os.ErrPermission },
 	}
 	if err := c.run(); err == nil {
@@ -86,7 +86,7 @@ func TestBuildRejectsBadInput(t *testing.T) {
 	if err := c.run(); err == nil {
 		t.Fatal("expected bad ami")
 	}
-	c.cfg.BaseImage = "ami-0c7217cdde317cfec"
+	c.cfg.BaseImage = "ami-0123456789abcdef0"
 	c.cfg.Region = "earth"
 	if err := c.run(); err == nil {
 		t.Fatal("expected bad region")

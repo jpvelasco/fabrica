@@ -1,0 +1,11 @@
+# reviewed: synthetic test fixtures only; none is a real account or resource
+111222333444
+987654321098
+999988887777
+i-0abc123def456
+sg-0a1b2c3d4e5f67890
+vpc-0a1b2c3d4e5f67890
+# AWS-documentation placeholders quoted in the pii-gate helper comments (exempt in the 0.9.1 gate; listed for the older local hook)
+111111111111
+i-0123456789abcdef0
+vpc-0abcdef1234567890
