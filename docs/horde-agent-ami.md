@@ -53,10 +53,10 @@ Then follow `horde-agent-ami/build-guide.md`. The generator enforces:
 - `--install native`, an `s3://…zip` URI, and a 64-hex `--agent-sha256`. There is no default hash. A `.tar.gz` is rejected: Horde 5.8.4 publishes the agent as a zip.
 - `HordeAgent.zip` is checked with `sha256sum -c` before anything is unpacked, then `unzip`ed root-owned under `/opt/horde-agent` with no group or other write bits.
 - The .NET 10 ASP.NET Core runtime (`aspnetcore-runtime-10.0`) from Canonical's dotnet backports PPA, pinned by fingerprint. The Microsoft apt feed has no .NET 10 for Ubuntu 22.04.
-- A nologin `horde-agent` service user, with `/opt/horde-agent/Data` and `/var/lib/horde-agent/.local/share` as the only writable paths.
-- `horde-agent.service` runs as `User=horde-agent` with `NoNewPrivileges=true`, `ProtectSystem=strict`, and `ReadWritePaths=` those two paths. It is enabled but not started at bake time.
+- A nologin `horde-agent` service user that owns its home, `/var/lib/horde-agent` (mode 0750). `/opt/horde-agent/Data` and that home are the only writable paths.
+- `horde-agent.service` runs as `User=horde-agent` with `NoNewPrivileges=true`, `ProtectSystem=strict`, `PrivateTmp=true`, and `ReadWritePaths=` those two paths. It is enabled but not started by the install step.
 - The contract marker `/etc/horde/fabrica-native-agent-contract` (contents `1`).
-- A validate phase that checks `HordeAgent.dll` exists, that the service user cannot write it, and that `/usr/bin/dotnet --list-runtimes` lists a `Microsoft.NETCore.App 10.x` runtime. It also runs as the service user (`runuser -u horde-agent -- test -w …`), plus `systemctl is-enabled` and `! systemctl is-active`.
+- A validate phase that checks `HordeAgent.dll` exists, that the service user cannot write it, and that `/usr/bin/dotnet --list-runtimes` lists a `Microsoft.NETCore.App 10.x` runtime. It checks write access as the service user (`runuser -u horde-agent -- test -w …`) and `systemctl is-enabled`. It then starts `horde-agent.service` once and polls it every second for 10 seconds. The bake fails, with the unit status and journal, if the unit leaves `active` or restarts. The unit is stopped again and everything the run wrote under the writable paths is deleted, so no agent state is baked into the AMI. Every check that must fail the bake is an explicit `if … then exit 1`, because `set -e` ignores a command negated with `!`.
 
 The unit runs `ExecStart=/usr/bin/dotnet /opt/horde-agent/HordeAgent.dll -WorkingDir=/opt/horde-agent/Data`
 from `WorkingDirectory=/opt/horde-agent/Data`. This is the framework-dependent
@@ -189,7 +189,8 @@ Restart=always
 RestartSec=10
 NoNewPrivileges=true
 ProtectSystem=strict
-ReadWritePaths=/opt/horde-agent/Data /var/lib/horde-agent/.local/share
+PrivateTmp=true
+ReadWritePaths=/opt/horde-agent/Data /var/lib/horde-agent
 StandardOutput=journal
 StandardError=journal
 
@@ -202,15 +203,21 @@ the `Horde__…` settings in its own drop-in, and the stock agent reads them fro
 environment.
 
 **Writable paths.** The agent writes its server profile list (`servers.json`) and
-other state under two locations. The service user must be able to write both:
+other state under two locations. The service user must own and be able to write both:
 
 - `/opt/horde-agent/Data`
-- `$HOME/.local/share` for the service user
+- the service user's home, `/var/lib/horde-agent`
 
-If the agent logs `Access to the path '/servers.json' is denied`, the service user
-cannot write one of these locations. Fix the ownership (for example
-`sudo chown -R horde-agent:horde-agent /opt/horde-agent/Data`) and confirm the
-service user's `HOME` is the directory you expect.
+The whole home is writable because several things write there: .NET keeps the
+agent's single-instance named mutex in `$HOME/.dotnet`, `p4` keeps its tickets and
+lock in `$HOME`, and the build tools write `$HOME/.config`. `PrivateTmp=true` gives
+the unit a writable `/tmp`, which `ProtectSystem=strict` otherwise makes read-only.
+
+If the agent logs `Access to the path '/servers.json' is denied`, or aborts at start
+with `The system cannot open the device or file specified: 'HordeAgent.{…}'`, the
+service user cannot write one of these locations. Fix the ownership (for example
+`sudo chown -R horde-agent:horde-agent /opt/horde-agent/Data /var/lib/horde-agent`)
+and confirm the service user's `HOME` is the directory you expect.
 
 #### Step 4: Enable the service
 
@@ -519,7 +526,8 @@ ls -la /etc/horde/agent-configured
 | Agent doesn't enroll | Wrong coordinator URL in the environment file | Verify `Horde__ServerProfiles__fabrica__Url` in `/etc/horde/fabrica-agent.env` |
 | Agent connected but not listed as working | Enrollment is pending approval | Run `fabrica horde agents approve` to list pending agents, then `--host <name>` or `--all` |
 | cloud-init exits 1 with `failed the listener check` | Coordinator unreachable or untrusted | Check the coordinator service, the agent-to-coordinator SG rule, and the agent CA (TLS). HTTP mode keeps the service running and retries; TLS mode wrote no agent configuration |
-| `Access to the path '/servers.json' is denied` | Service user cannot write the agent data directory | Make `/opt/horde-agent/Data` and the service user's `$HOME/.local/share` writable by the `User=` account |
+| `Access to the path '/servers.json' is denied` | Service user cannot write the agent data directory | Make `/opt/horde-agent/Data` and the service user's home (`/var/lib/horde-agent`) owned and writable by the `User=` account |
+| `horde-agent.service` restarts every 10 s with `The system cannot open the device or file specified: 'HordeAgent.{…}'` (status 6/ABRT) | The service user's home is root-owned, so .NET cannot create `$HOME/.dotnet` for the agent's named mutex. AMIs baked before this fix have a root-owned home | Rebake with a current fabrica, or `chown horde-agent:horde-agent /var/lib/horde-agent` and add the home to the unit's `ReadWritePaths=` |
 | cloud-init exits 1 at the contract check | Missing `/etc/horde/fabrica-native-agent-contract` or root service user | Bake the marker and a non-root `User=` into `horde-agent.service` (see Requirements) |
 | SSM connection fails | SSM agent not running in AMI | Install and enable `amazon-ssm-agent` in the AMI |
 | ASG instances fail health check | Agent binary missing or crashing | Check `/var/log/syslog` on the instance via SSM |

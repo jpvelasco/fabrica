@@ -18,8 +18,10 @@ or coordinator server.
 | Horde agent  | `HordeAgent.zip` unzipped to `/opt/horde-agent`, root-owned, SHA-256 pinned | `horde-agent` (enabled, not started) |
 | Service user | `horde-agent` (nologin), home `/var/lib/horde-agent` | —                                    |
 
-The unit runs as `horde-agent` with `NoNewPrivileges=true` and `ProtectSystem=strict`.
-Only `/opt/horde-agent/Data` and `/var/lib/horde-agent/.local/share` are writable. The
+The unit runs as `horde-agent` with `NoNewPrivileges=true`, `ProtectSystem=strict`, and
+`PrivateTmp=true`. Only `/opt/horde-agent/Data` and the service user's home
+`/var/lib/horde-agent` (owned by `horde-agent`) are writable. The validate phase starts
+the unit once, requires it to stay active for 10 seconds, and stops it again. The
 bake writes the contract marker `/etc/horde/fabrica-native-agent-contract`. Cloud-init
 writes the coordinator environment at launch and starts the unit (see
 `docs/horde-agent-ami.md`).
