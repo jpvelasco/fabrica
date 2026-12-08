@@ -438,3 +438,27 @@ func TestAgentStartCheck(t *testing.T) {
 		})
 	}
 }
+
+// A Perforce-backed UE job needs the p4 CLI (the Linux JobDriver shells out to
+// it) and the cooker's shared libraries on the host. Both come from signed apt
+// sources, and the bake verifies them before the AMI is accepted.
+func TestAgentBakeInstallsPerforceAndCookerTooling(t *testing.T) {
+	for name, s := range map[string]string{
+		"component": renderAgent(t, "agent-component.yaml.tmpl", false),
+		"packer":    renderAgent(t, "packer.hcl.tmpl", true),
+	} {
+		t.Run(name, func(t *testing.T) {
+			for _, want := range []string{
+				"https://package.perforce.com/perforce.pubkey",
+				"E58131C0AEA7B082C6DC4C937123CB760FF18869",
+				"signed-by=/etc/apt/keyrings/perforce.gpg",
+				"apt-get install -y helix-cli libatk1.0-0",
+				"libasound2",
+				"p4 -V >/dev/null",
+				"dpkg -s libatk1.0-0",
+			} {
+				assert.Contains(t, s, want)
+			}
+		})
+	}
+}

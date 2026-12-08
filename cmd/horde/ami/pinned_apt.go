@@ -34,6 +34,15 @@ var (
 		fingerprint: "E58830201F7DD82CD808AA84160D26BB1785BA38",
 		suite:       "https://repo.mongodb.org/apt/ubuntu jammy/mongodb-org/7.0 multiverse",
 	}
+	// perforceAptRepo is Perforce's signed apt repository, the source of the
+	// helix-cli p4 client. It shares the pin the perforce module's cloud-init
+	// trusts (userdata.PerforceRepoSignerFingerprint).
+	perforceAptRepo = aptRepo{
+		name:        "perforce",
+		keyURL:      "https://package.perforce.com/perforce.pubkey",
+		fingerprint: userdata.PerforceRepoSignerFingerprint,
+		suite:       "https://package.perforce.com/apt/ubuntu ${VERSION_CODENAME} release",
+	}
 	// dotnetBackportsAptRepo is Canonical's ppa:dotnet/backports, the only apt
 	// source that carries .NET 10 for jammy (Microsoft's feed stops at 8.0 for
 	// this base). The key is the "Launchpad PPA for .NET @ Canonical" signing

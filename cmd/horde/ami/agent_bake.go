@@ -42,6 +42,15 @@ const (
 // tickets and lock in $HOME, and UBT writes $HOME/.config.
 var agentWritablePaths = []string{agentDataDir, agentHome}
 
+// agentCookerLibs are the shared libraries UnrealEditor-Cmd links against. A
+// stock Ubuntu server image lacks them, and the cooker exits 127 on the first
+// missing one (libatk-1.0.so.0).
+var agentCookerLibs = []string{
+	"libatk1.0-0", "libatk-bridge2.0-0", "libatspi2.0-0", "libcairo2", "libgbm1",
+	"libpango-1.0-0", "libxkbcommon0", "libxcomposite1", "libxdamage1",
+	"libxfixes3", "libxrandr2", "libasound2",
+}
+
 var (
 	agentArtifactRE = regexp.MustCompile(`^s3://[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]/[A-Za-z0-9._/-]+\.zip$`)
 	sha256RE        = regexp.MustCompile(`^[0-9a-fA-F]{64}$`)
@@ -73,8 +82,19 @@ func agentBakeScript(artifact, sha string) string {
 	return strings.Join([]string{
 		agentFetchScript(artifact, sha),
 		dotnetRuntimeInstallScript(),
+		agentJobToolsScript(),
 		agentInstallScript(),
 	}, "\n")
+}
+
+// agentJobToolsScript installs what a Perforce-backed UE job needs on the
+// host: the p4 CLI (the Linux JobDriver drives workspaces through the p4
+// executable, so a ConformTask fails without it) from Perforce's signed
+// repository, and the cooker's runtime libraries.
+func agentJobToolsScript() string {
+	return perforceAptRepo.setupScript() + `
+apt-get update -q
+apt-get install -y helix-cli ` + strings.Join(agentCookerLibs, " ")
 }
 
 // agentFetchScript installs libicu70 and unzip, downloads the zip with the
@@ -161,6 +181,8 @@ func agentValidateScript() string {
 		"test -f " + agentAssembly,
 		"test -x " + agentDotnet,
 		agentDotnet + " --list-runtimes | grep -q '^Microsoft.NETCore.App 10\\.'",
+		"p4 -V >/dev/null",
+		"dpkg -s " + strings.Join(agentCookerLibs, " ") + " >/dev/null",
 		`test "$(cat ` + agentContractPath + `)" = 1`,
 		`test "$(systemctl show ` + agentUnitName + ` --property=User --value)" = ` + agentUser,
 		"systemctl is-enabled " + agentUnitName,
