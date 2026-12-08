@@ -3,9 +3,11 @@ package ami
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -143,7 +145,9 @@ func TestAgentComponentRendering(t *testing.T) {
 		"User=horde-agent",
 		"NoNewPrivileges=true",
 		"ProtectSystem=strict",
-		"ReadWritePaths=/opt/horde-agent/Data /var/lib/horde-agent/.local/share",
+		"ReadWritePaths=/opt/horde-agent/Data /var/lib/horde-agent",
+		"PrivateTmp=true",
+		"install -d -o horde-agent -g horde-agent -m 0750 /var/lib/horde-agent",
 		"ExecStart=/usr/bin/dotnet /opt/horde-agent/HordeAgent.dll -WorkingDir=/opt/horde-agent/Data",
 		"WorkingDirectory=/opt/horde-agent/Data",
 		"Environment=DOTNET_NOLOGO=1",
@@ -153,13 +157,14 @@ func TestAgentComponentRendering(t *testing.T) {
 		"test -x /usr/local/bin/aws",
 		"ssm_unit",
 		"runuser -u horde-agent -- test -w /opt/horde-agent/Data",
-		"runuser -u horde-agent -- test -w /var/lib/horde-agent/.local/share",
-		"! runuser -u horde-agent -- test -w /opt/horde-agent/HordeAgent.dll",
+		"runuser -u horde-agent -- test -w /var/lib/horde-agent",
+		"if runuser -u horde-agent -- test -w /opt/horde-agent/HordeAgent.dll; then",
 		"test -f /opt/horde-agent/HordeAgent.dll",
 		"test -x /usr/bin/dotnet",
 		"/usr/bin/dotnet --list-runtimes | grep -q '^Microsoft.NETCore.App 10\\.'",
 		"systemctl is-enabled horde-agent.service",
-		"! systemctl is-active --quiet horde-agent.service",
+		"if systemctl is-active --quiet horde-agent.service; then",
+		"systemctl start horde-agent.service",
 		"signed-by=/etc/apt/keyrings/dotnet-backports.gpg",
 		"https://ppa.launchpadcontent.net/dotnet/backports/ubuntu ${VERSION_CODENAME} main",
 		"apt-get install -y aspnetcore-runtime-10.0",
@@ -167,10 +172,11 @@ func TestAgentComponentRendering(t *testing.T) {
 	for _, want := range mustContain {
 		assert.Contains(t, s, want)
 	}
-	assert.NoneOf(t, s, "systemctl start horde-agent", "systemctl restart horde-agent",
+	assert.NoneOf(t, s, "systemctl restart horde-agent",
 		"docker", "mongod", "redis", "dotnet-sdk", "packages.microsoft.com", "| sh", "| bash",
 		"awscli-exe-linux", "REPLACE_WITH", testAgentSHA,
-		"tar -xzf", "horde-agent.tar.gz", "/opt/horde-agent/horde-agent")
+		"tar -xzf", "horde-agent.tar.gz", "/opt/horde-agent/horde-agent",
+		"-o root -g root -m 0755 /var/lib/horde-agent", ".local/share")
 }
 
 func TestAgentPackerRendering(t *testing.T) {
@@ -182,8 +188,10 @@ func TestAgentPackerRendering(t *testing.T) {
 		"aspnetcore-runtime-10.0",
 		"systemctl enable horde-agent.service",
 		"runuser -u horde-agent -- test -w /opt/horde-agent/Data",
-		"ReadWritePaths=/opt/horde-agent/Data /var/lib/horde-agent/.local/share",
+		"ReadWritePaths=/opt/horde-agent/Data /var/lib/horde-agent",
+		"PrivateTmp=true",
 		"ExecStart=/usr/bin/dotnet /opt/horde-agent/HordeAgent.dll",
+		"horde-agent.service did not stay active",
 	} {
 		assert.Contains(t, s, want)
 	}
@@ -295,5 +303,138 @@ func TestAgentComponentStepsParseAsBash(t *testing.T) {
 	}
 	if steps != 4 {
 		t.Errorf("parsed %d steps, want 4 (VerifyAwsCliV2, InstallHordeAgent, EnsureSSMAgent, VerifyAgentService)", steps)
+	}
+}
+
+// TestAgentHomeIsServiceOwnedAndWritable pins the #760 fix. A root-owned home
+// made .NET 10 fail to create $HOME/.dotnet for the agent's single-instance
+// named mutex, so the agent aborted on every start. The service user must own
+// its home and the unit must be able to write all of it.
+func TestAgentHomeIsServiceOwnedAndWritable(t *testing.T) {
+	install := agentInstallScript()
+	assert.Contains(t, install, "install -d -o horde-agent -g horde-agent -m 0750 /var/lib/horde-agent")
+	assert.NoneOf(t, install, "-o root", ".local")
+	unit := agentUnitText()
+	assert.Contains(t, unit, "ReadWritePaths=/opt/horde-agent/Data /var/lib/horde-agent\n")
+	assert.Contains(t, unit, "PrivateTmp=true")
+}
+
+// The bake itself never runs the agent; only the validate start check does,
+// and it stops the unit again.
+func TestAgentBakeNeverStartsTheAgent(t *testing.T) {
+	assert.NoneOf(t, agentBakeScript(testAgentArtifact, testAgentSHA), "systemctl start", "systemctl restart")
+}
+
+// set -e ignores a failing command that is negated with a bare !, so a check
+// written that way cannot fail the bake unless it happens to be the last line.
+func TestAgentValidateScriptHasNoBareNegation(t *testing.T) {
+	for line := range strings.SplitSeq(agentValidateScript(), "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "! ") {
+			t.Errorf("validate line %q negates with a bare !, which set -e ignores; use failIf", line)
+		}
+	}
+}
+
+func TestAgentValidateStartsTheUnitBeforeCheckingItIsStopped(t *testing.T) {
+	v := agentValidateScript()
+	start := strings.Index(v, "systemctl start "+agentUnitName)
+	stopped := strings.LastIndex(v, "if systemctl is-active --quiet "+agentUnitName)
+	if start < 0 || stopped < 0 || start > stopped {
+		t.Errorf("validate must start the unit, then check it was left stopped (start=%d, stopped check=%d)", start, stopped)
+	}
+}
+
+func requireBash(t *testing.T) {
+	t.Helper()
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("bash not available")
+	}
+}
+
+// runBash feeds script to bash on stdin and returns the combined output.
+func runBash(t *testing.T, script string) (string, error) {
+	t.Helper()
+	requireBash(t)
+	cmd := exec.Command("bash", "-euo", "pipefail")
+	cmd.Stdin = strings.NewReader(script)
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+func TestFailIfAbortsOnlyWhenTheCommandSucceeds(t *testing.T) {
+	out, err := runBash(t, failIf("true", "check tripped")+"\necho reached")
+	if err == nil || !strings.Contains(out, "check tripped") || strings.Contains(out, "reached") {
+		t.Errorf("failIf(true) must abort with its message; err=%v out=%q", err, out)
+	}
+	out, err = runBash(t, failIf("false", "check tripped")+"\necho reached")
+	if err != nil || !strings.Contains(out, "reached") {
+		t.Errorf("failIf(false) must fall through; err=%v out=%q", err, out)
+	}
+}
+
+// stubbedStartCheck runs the validate start check with systemctl, journalctl,
+// sleep, and find replaced by shell functions, so the polling loop is exercised
+// without systemd or a real agent. The stubs report each call on stderr as a
+// "CALL ..." line (the script captures systemctl's stdout, so stdout would
+// corrupt the state it reads). It returns the script output and the recorded
+// calls, in order.
+func stubbedStartCheck(t *testing.T, activeState, nRestarts string) (out, calls string, err error) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the validate script only runs on the Linux bake host")
+	}
+	prelude := fmt.Sprintf(`record() { echo "CALL $*" >&2; }
+journalctl() { record journalctl "$@"; }
+sleep() { record sleep "$@"; }
+find() { record find "$@"; }
+systemctl() {
+  record systemctl "$@"
+  if [ "$1" = show ]; then
+    case "$*" in
+      *ActiveState*) echo '%s' ;;
+      *NRestarts*) echo '%s' ;;
+    esac
+  fi
+}
+`, activeState, nRestarts)
+	out, err = runBash(t, prelude+agentStartCheckScript())
+	var recorded []string
+	for line := range strings.SplitSeq(out, "\n") {
+		if call, ok := strings.CutPrefix(line, "CALL "); ok {
+			recorded = append(recorded, call)
+		}
+	}
+	return out, strings.Join(recorded, "\n"), err
+}
+
+func TestAgentStartCheck(t *testing.T) {
+	tests := []struct {
+		name, active, restarts string
+		wantFail               bool
+	}{
+		{"stays active", "active", "0", false},
+		{"crash loop reads as activating", "activating", "0", true},
+		{"restarted while active", "active", "1", true},
+		{"failed", "failed", "0", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out, calls, err := stubbedStartCheck(t, tt.active, tt.restarts)
+			if tt.wantFail != (err != nil) {
+				t.Fatalf("wantFail=%v, err=%v\noutput:\n%s", tt.wantFail, err, out)
+			}
+			// Pass or fail, the unit is started, then stopped, and the state the
+			// run wrote is cleared so it is not baked into the AMI.
+			assert.Contains(t, calls, "systemctl start horde-agent.service")
+			assert.Contains(t, calls, "systemctl stop horde-agent.service")
+			assert.Contains(t, calls, "find /opt/horde-agent/Data /var/lib/horde-agent -mindepth 1 -delete")
+			if strings.Index(calls, "systemctl start") > strings.LastIndex(calls, "systemctl stop") {
+				t.Errorf("unit stopped before it was started:\n%s", calls)
+			}
+			if tt.wantFail {
+				assert.Contains(t, out, "horde-agent.service did not stay active")
+				assert.Contains(t, calls, "journalctl -u horde-agent.service")
+			}
+		})
 	}
 }

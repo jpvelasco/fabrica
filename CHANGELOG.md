@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **The generated Horde agent AMI now starts its agent (#760).** The bake created the `horde-agent` home root-owned, so .NET 10 could not create `$HOME/.dotnet` for the agent's single-instance named mutex and `horde-agent.service` aborted on every start. The service user now owns its home, the whole home is in `ReadWritePaths=`, and the unit has `PrivateTmp=true`. The validate phase starts the unit once and fails the bake, with the unit status and journal, unless it stays active for 10 seconds; it then stops the unit and clears what the run wrote. The two `! cmd` validate checks are now explicit `if … exit 1` blocks, because `set -e` ignores a negated command. **Agent AMIs baked with 0.8.0 must be rebaked.**
+
 ## [0.8.0] - 2026-11-23
 
 **Feature release.** Adds pre-created instance profiles, a resource name prefix, a VPC Block Public Access preflight, and a generated Horde agent AMI with enrollment approval. Fixes Horde 5.8 job submission from `horde submit` and `ci trigger`, and `destroy --all` on the versioned state bucket. Breaking for custom Horde agent AMIs built for the INI contract; see Changed.
