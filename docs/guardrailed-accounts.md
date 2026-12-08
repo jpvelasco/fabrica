@@ -504,13 +504,23 @@ Two statements look odd until you know why:
       "Resource": "arn:aws:ssm:REGION:ACCOUNT:parameter/${prefix}/horde/*/service-token"
     },
     {
-      "Sid": "FabricaSSMRunner",
+      "Sid": "FabricaSSMRunnerInstances",
       "Effect": "Allow",
-      "Action": ["ssm:SendCommand", "ssm:GetCommandInvocation"],
-      "Resource": [
-        "arn:aws:ssm:REGION:ACCOUNT:document/AWS-RunShellScript",
-        "arn:aws:ec2:REGION:ACCOUNT:instance/*"
-      ]
+      "Action": "ssm:SendCommand",
+      "Resource": "arn:aws:ec2:REGION:ACCOUNT:instance/*",
+      "Condition": { "StringEquals": { "ssm:resourceTag/ManagedBy": "fabrica" } }
+    },
+    {
+      "Sid": "FabricaSSMRunnerDocument",
+      "Effect": "Allow",
+      "Action": "ssm:SendCommand",
+      "Resource": "arn:aws:ssm:REGION::document/AWS-RunShellScript"
+    },
+    {
+      "Sid": "FabricaSSMRunnerResult",
+      "Effect": "Allow",
+      "Action": "ssm:GetCommandInvocation",
+      "Resource": "*"
     },
     {
       "Sid": "FabricaCodeBuild",
@@ -579,6 +589,6 @@ What each statement covers:
 - **S3 + DynamoDB** — `fabrica setup` bootstraps the state bucket (`${prefix}-state-ACCOUNT`) and lock table (`${prefix}-state-lock`) through the S3/DynamoDB SDK; Lore S3-store and DDC blob buckets and their DynamoDB tables go through Cloud Control. The purge paths need `s3:ListBucketVersions` (the IAM name for the `ListObjectVersions` API) plus `s3:DeleteObject`/`s3:DeleteObjectVersion`. That covers the Lore store purge and the state-bucket purge in `destroy --all`, which deletes only the state document's versions and refuses a bucket holding any other object. Custom `lore.storeBucket` or `ddc.bucket` names outside the `${prefix}-*` pattern need their own resource entries.
 - **Setup ownership inspection** — Setup reads S3 bucket tags with `s3:GetBucketTagging`, DynamoDB metadata with `dynamodb:DescribeTable` and `dynamodb:ListTagsOfResource`, and canonical state with `s3:GetObject`. Compatible reconciliation uses the existing S3 settings/`s3:PutBucketTagging` permissions and `dynamodb:TagResource`. Setup preserves state documents and local caches; ambiguous existing resources require inspection before retrying.
 - **Canonical state permissions** — Since v0.6.0, `<state.bucket>/state.json` is the canonical state document: commands that read provisioning state need `s3:GetObject`, and commands that mutate it need `s3:PutObject` on that key (or the bucket's `/*` object ARN). These are baseline operator permissions, including after setup. Custom `state.bucket` or `state.table` names outside `${prefix}-*` need matching resource entries in `FabricaStateBucket`, `FabricaStateObjects`, and `FabricaTables`: include both the bucket ARN and object ARN for the custom bucket, and the table ARN for the custom lock table.
-- **SSM** — the workstation session-password and Perforce admin-password SecureStrings (per-create `parameter/${prefix}/workstation/*/dcv-password` and `parameter/${prefix}/perforce/*/admin-password`) and the SSM command runner used to verify private instances and approve Horde agents (`SendCommand` authorizes against both the `AWS-RunShellScript` document and the target instance, so the statement lists both; if your account denies `GetCommandInvocation` on the document ARN, add the command ARN `command/*` to that statement's resources).
+- **SSM** — the workstation session-password and Perforce admin-password SecureStrings (per-create `parameter/${prefix}/workstation/*/dcv-password` and `parameter/${prefix}/perforce/*/admin-password`) and the SSM command runner used to verify private instances and approve Horde agents. `SendCommand` authorizes against both the `AWS-RunShellScript` document (an AWS-owned document, so its ARN has no account ID) and the target instance, so there is one statement for each. The instance statement is limited to instances tagged `ManagedBy=fabrica`; `instance/*` without that condition would let the operator run commands as root on every instance in a shared account. To narrow it further, add `ssm:resourceTag/FabricaModule` with the module values you run commands against (`horde` for `agents approve` and `tls adopt`, `perforce` for backups and restores). `GetCommandInvocation` is granted on `*`: it reads only the result of a command the operator already sent, and scoping it to the document ARN was denied in some accounts. A denied call fails with the action named (`ssm:SendCommand` or `ssm:GetCommandInvocation`) and the AWS error text, not a generic coordinator message.
 - **CodeBuild + GameLift** — the `ci` and `deploy` modules; drop both statements if you do not run either.
 - **Image Builder** — the `ami build` bake flows (workstation, lore, horde, ddc). Fabrica generates the artifacts locally; the bake runs as the operator's identity, which is why the creates are request-tag-gated.

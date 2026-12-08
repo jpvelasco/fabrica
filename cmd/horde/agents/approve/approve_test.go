@@ -370,3 +370,23 @@ func TestInvalidHostFlagIsRejectedBeforeAnyCall(t *testing.T) {
 		t.Fatal("validation must precede the SSM list call")
 	}
 }
+
+// An IAM denial is the operator's own permission problem, raised by SSM before
+// anything runs on the coordinator, so it names the cause instead of sending
+// the operator to check a healthy coordinator.
+func TestIAMDenialIsReportedAsAPermissionProblem(t *testing.T) {
+	denied := fmt.Errorf("ssm SendCommand on i-abc: %w: AccessDeniedException: not authorized to perform ssm:SendCommand", cloud.ErrRemoteCommandDenied)
+	c, _ := newTestCommand(t, &fakeEnrollment{err: denied})
+	err := c.run(context.Background())
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	for _, want := range []string{"enrollment list could not run on the coordinator", "AccessDeniedException", "ssm:SendCommand"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q should contain %q", err, want)
+		}
+	}
+	if strings.Contains(err.Error(), "confirm the coordinator is running") {
+		t.Errorf("a permission denial must not send the operator to check the coordinator: %v", err)
+	}
+}

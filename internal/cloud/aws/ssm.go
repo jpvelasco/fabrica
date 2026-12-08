@@ -2,7 +2,9 @@ package aws
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -57,6 +59,23 @@ func (p *awsProvider) validateRunCommandArgs(instanceID string, commands []strin
 	return nil
 }
 
+// isAccessDenied reports whether err is an IAM denial (SSM reports the code
+// AccessDeniedException).
+func isAccessDenied(err error) bool {
+	var apiErr interface{ ErrorCode() string }
+	return errors.As(err, &apiErr) && strings.HasPrefix(apiErr.ErrorCode(), "AccessDenied")
+}
+
+// ssmCallError wraps a failed SSM call. An IAM denial also wraps
+// cloud.ErrRemoteCommandDenied and names the action, so the operator sees the
+// missing permission rather than a guess about the instance.
+func ssmCallError(action, instanceID string, err error) error {
+	if isAccessDenied(err) {
+		return fmt.Errorf("ssm %s on %s: the operator is denied ssm:%s on this instance or the AWS-RunShellScript document; grant it as shown in docs/guardrailed-accounts.md (FabricaSSMRunner): %w: %w", action, instanceID, action, fabricac.ErrRemoteCommandDenied, err)
+	}
+	return fmt.Errorf("ssm %s on %s: %w", action, instanceID, err)
+}
+
 func (p *awsProvider) sendCommand(ctx context.Context, client ssmClient, instanceID string, commands []string) (string, error) {
 	sendOut, err := client.SendCommand(ctx, &ssm.SendCommandInput{
 		DocumentName: aws.String("AWS-RunShellScript"),
@@ -66,7 +85,7 @@ func (p *awsProvider) sendCommand(ctx context.Context, client ssmClient, instanc
 		},
 	})
 	if err != nil {
-		return "", fmt.Errorf("ssm SendCommand on %s: %w", instanceID, err)
+		return "", ssmCallError("SendCommand", instanceID, err)
 	}
 	if sendOut.Command == nil || sendOut.Command.CommandId == nil {
 		return "", fmt.Errorf("ssm SendCommand on %s: empty command id", instanceID)
@@ -86,6 +105,12 @@ func (p *awsProvider) pollInvocation(ctx context.Context, client ssmClient, cmdI
 			InstanceId: aws.String(instanceID),
 		})
 		if err != nil {
+			// A denied read never turns into a result, so waiting out the
+			// timeout would only hide the cause. Other errors are expected
+			// while the invocation registers.
+			if isAccessDenied(err) {
+				return fabricac.RemoteResult{}, ssmCallError("GetCommandInvocation", instanceID, err)
+			}
 			if !p.waitForNextPoll(ctx) {
 				return fabricac.RemoteResult{}, ctx.Err()
 			}
