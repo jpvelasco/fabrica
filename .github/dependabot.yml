@@ -1,3 +1,6 @@
+# Dependency updates for the detected ecosystems (github-actions from the
+# generic baseline plus gomod detected from the root go.mod). Monorepos with
+# manifests in subdirectories need one entry per directory — add those by hand.
 version: 2
 updates:
   - package-ecosystem: "github-actions"
@@ -5,14 +8,14 @@ updates:
     schedule:
       interval: "weekly"
     groups:
-      codeql-action:
+      github-actions:
         patterns:
-          - "github/codeql-action*"
+          - "*"
   - package-ecosystem: "gomod"
     directory: "/"
     schedule:
       interval: "weekly"
     groups:
-      aws-sdk:
+      gomod:
         patterns:
-          - "github.com/aws/aws-sdk-go-v2*"
+          - "*"
