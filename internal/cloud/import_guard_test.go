@@ -5,7 +5,6 @@ import (
 	"go/token"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -85,7 +84,7 @@ func forbiddenImports(t *testing.T, name, src, module string) []string {
 // modulePath reads the module path from go.mod so the guard follows a rename.
 func modulePath(t *testing.T) string {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join("..", "..", "go.mod"))
+	data, err := fs.ReadFile(os.DirFS("../.."), "go.mod")
 	if err != nil {
 		t.Fatal(err)
 	}
