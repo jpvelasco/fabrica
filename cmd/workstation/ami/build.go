@@ -96,7 +96,7 @@ No AWS calls. Record the resulting AMI ID in workstation.amiId.`,
 			cfg.NamePrefix = prefix
 			cfg.Identity = identity
 			cfg.Region = amirecipe.ResolveRegion(cfg.Region, rt.Config.Cloud.AWS.Region)
-			cfg.CloudTags = rt.Config.Cloud.AWS.Tags
+			cfg.CloudTags = rt.OperatorTags()
 			c := buildCommand{out: out, cfg: cfg, writeFile: os.WriteFile, mkdirAll: os.MkdirAll}
 			return c.run()
 		},

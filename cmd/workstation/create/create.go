@@ -319,7 +319,7 @@ func (c command) applyCreate(ctx context.Context, st *fabricastate.State, plan *
 	if err := c.putSecureParameter(ctx, cloud.SecureParameter{
 		Name:  paramName,
 		Value: sessionPass,
-		Tags:  c.runtime.Config.Cloud.AWS.Tags,
+		Tags:  c.runtime.OperatorTags(),
 	}); err != nil {
 		return fmt.Errorf("storing the DCV session password in SSM parameter %s: %w", paramName, err)
 	}

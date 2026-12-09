@@ -229,7 +229,7 @@ func (c command) storeAdminPassword(ctx context.Context, plan *perforce.CreatePl
 	if err := c.putSecureParameter(ctx, cloud.SecureParameter{
 		Name:  name,
 		Value: adminPass,
-		Tags:  c.runtime.Config.Cloud.AWS.Tags,
+		Tags:  c.runtime.OperatorTags(),
 	}); err != nil {
 		return fmt.Errorf("storing the Helix Core admin password in SSM parameter %s: %w", name, err)
 	}

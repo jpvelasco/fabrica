@@ -249,7 +249,7 @@ func (c command) run(ctx context.Context) error {
 		return err
 	}
 	plan.IAM = resolvedIAM
-	plan.OperatorTags = maps.Clone(c.runtime.Config.Cloud.AWS.Tags)
+	plan.OperatorTags = c.runtime.OperatorTags()
 	plan.VolumeRequestTags = maps.Clone(c.runtime.Config.Cloud.AWS.VolumeRequestTags)
 	plan.Connection, err = horde.ConnectionFromConfig(c.runtime.Config.Horde)
 	if err != nil {
