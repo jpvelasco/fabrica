@@ -35,9 +35,9 @@ linters:
       - std-error-handling
       - common-false-positives
     rules:
-      - path: _test\.go$
-        linters:
+      - linters:
           - forbidigo
+        path: _test\.go$
       - linters:
           - staticcheck
         text: "ST1005"
