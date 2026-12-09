@@ -28,10 +28,12 @@ Or run without installing:
 npx fabrica-cli --help
 ```
 
-This package is a thin launcher. On install it downloads the matching prebuilt
-`fabrica` binary from
-[GitHub Releases](https://github.com/jpvelasco/fabrica/releases) and verifies
-its SHA-256 checksum.
+This package is a thin launcher. The prebuilt `fabrica` binary ships inside a
+per-platform package (`fabrica-cli-<os>-<arch>`, for example
+`fabrica-cli-win32-x64`) that npm installs as an optional dependency for your
+platform. No install scripts run, so `--allow-scripts` and `ignore-scripts=true`
+policies do not affect installation, and the binary comes from the npm
+registry, not a separate download.
 
 **Telemetry: none.** Fabrica sends nothing to the maintainer — no telemetry, no
 update check, no crash reporting. For the full egress list (CLI host and
@@ -39,26 +41,13 @@ provisioned instances) see
 [Telemetry and network access](https://github.com/jpvelasco/fabrica#telemetry-and-network-access)
 in the repo README.
 
-**Supported platforms:** linux/macOS/windows on amd64; linux/macOS on arm64.
+**Supported platforms:** linux/macOS/windows on x64; linux/macOS on arm64.
 
-If install scripts are blocked (`--ignore-scripts`, pnpm, locked-down CI),
-`fabrica` still self-heals by fetching the binary on first run. Air-gapped?
-Set `FABRICA_SKIP_AUTO_DOWNLOAD=1` and place the binary under this package's
-`bin/` directory yourself.
-
-### "allow-scripts" warning during install
-
-If npm's `allow-scripts` policy is enabled, you may see:
-
-```text
-npm warn allow-scripts   fabrica-cli@x.y.z (postinstall: node install.js)
-```
-
-Harmless — install still succeeds; the binary downloads on first use if the
-script was blocked. To silence the warning:
+If `fabrica` reports that its platform package is not installed, reinstall
+without `--omit=optional` (or `--no-optional`):
 
 ```bash
-npm config set allow-scripts=fabrica-cli --location=user
+npm install -g fabrica-cli
 ```
 
 ### Alternative install

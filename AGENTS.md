@@ -197,11 +197,11 @@ make vuln                              # govulncheck @v1.1.4 — same pin as the
 
 ### Releasing
 
-GoReleaser builds cross-platform binaries + a GitHub Release; the `npm/` shim downloads the matching binary at install time. The pipeline is **dormant** — `.github/workflows/release.yml` fires only on a `v*` tag push. CI validates the config on every PR via a `goreleaser build --snapshot` job (build-only, never publishes).
+GoReleaser builds cross-platform binaries + a GitHub Release; the `npm/` launcher resolves the binary from a per-platform optional dependency (`npm/packages/fabrica-cli-<os>-<cpu>`, filled by `npm/copy-binaries.js`); nothing runs at install time. `test/npmlayout` and `npm/packages.test.js` fail if an install script, `install.js`, or archive extraction comes back. The pipeline is **dormant** — `.github/workflows/release.yml` fires only on a `v*` tag push. CI validates the config on every PR via a `goreleaser build --snapshot` job (build-only, never publishes).
 
 **Cutting a release:**
 1. Decide/confirm the npm package name in `npm/package.json`.
-2. Set up the npm org + trusted publisher (OIDC) — one-time, see the npm-init flow.
+2. Set up the npm org + a trusted publisher (OIDC) for `fabrica-cli` **and each of the five `fabrica-cli-<os>-<cpu>` platform packages** — one-time, see the npm-init flow. The release workflow publishes the platform packages first, then the launcher.
 3. Move `CHANGELOG.md` `[Unreleased]` → `[X.Y.Z]` with the date.
 4. Add the tag to the `Current stable` lines in `README.md` and `ROADMAP.md` — CI's `release-docs` job fails otherwise.
 5. `git tag vX.Y.Z && git push origin vX.Y.Z` — this triggers `release.yml`. Nothing publishes without a tag.
