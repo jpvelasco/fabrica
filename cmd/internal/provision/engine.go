@@ -5,11 +5,27 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"strings"
 
 	"github.com/jpvelasco/fabrica/internal/cloud"
 	"github.com/jpvelasco/fabrica/internal/instanceprofile"
 	fabricastate "github.com/jpvelasco/fabrica/internal/state"
 )
+
+// capacityCode is the EC2 error code for a launch the zone cannot place.
+const capacityCode = "InsufficientInstanceCapacity"
+
+// capacityHint is the remedy line for an instance launch that failed for lack
+// of capacity, or "" for any other failure. Capacity errors are transient and
+// common for GPU types, so retrying or changing the type or zone usually
+// works; the plain error names none of that.
+func capacityHint(typeName string, err error) string {
+	if typeName != cloud.TypeAWSEC2Instance || !strings.Contains(err.Error(), capacityCode) {
+		return ""
+	}
+	return "\n" + capacityCode + " is usually transient: retry later, choose a different instance type, or use a subnet in another availability zone. " +
+		"The resources created before this step stay recorded; remove them with the module's destroy or terminate command before you create again."
+}
 
 // CreateStep describes one step in a create flow: build a desired state,
 // create the resource, and persist state.
@@ -87,7 +103,7 @@ func ExecuteStep(
 		DesiredState: desiredState,
 	}
 	if err := createResource(ctx, res); err != nil {
-		return nil, fmt.Errorf("%s: %w", step.Label, err)
+		return nil, fmt.Errorf("%s: %w%s", step.Label, err, capacityHint(step.TypeName, err))
 	}
 
 	identifier := res.Identifier
