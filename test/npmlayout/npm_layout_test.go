@@ -6,6 +6,7 @@ package npmlayout_test
 
 import (
 	"encoding/json"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -24,9 +25,13 @@ type manifest struct {
 	BinaryChecksums      json.RawMessage   `json:"binaryChecksums"`
 }
 
+// repo is the repository root; every read goes through it so a path can never
+// leave the checkout.
+var repo = os.DirFS(filepath.Join("..", ".."))
+
 func readManifest(t *testing.T, path string) manifest {
 	t.Helper()
-	data, err := os.ReadFile(path)
+	data, err := fs.ReadFile(repo, path)
 	if err != nil {
 		t.Fatalf("reading %s: %v", path, err)
 	}
@@ -38,7 +43,7 @@ func readManifest(t *testing.T, path string) manifest {
 }
 
 func TestLauncherHasNoInstallTimeDownload(t *testing.T) {
-	launcher := readManifest(t, filepath.Join("..", "..", "npm", "package.json"))
+	launcher := readManifest(t, "npm/package.json")
 	for _, hook := range []string{"preinstall", "install", "postinstall", "prepare"} {
 		if cmd, ok := launcher.Scripts[hook]; ok {
 			t.Errorf("npm/package.json declares scripts.%s (%q); the binary ships in the platform packages, so nothing may run at install time", hook, cmd)
@@ -50,9 +55,8 @@ func TestLauncherHasNoInstallTimeDownload(t *testing.T) {
 }
 
 func TestPlatformPackagesMatchTheLauncher(t *testing.T) {
-	root := filepath.Join("..", "..", "npm")
-	launcher := readManifest(t, filepath.Join(root, "package.json"))
-	entries, err := os.ReadDir(filepath.Join(root, "packages"))
+	launcher := readManifest(t, "npm/package.json")
+	entries, err := fs.ReadDir(repo, "npm/packages")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +76,7 @@ func TestPlatformPackagesMatchTheLauncher(t *testing.T) {
 		t.Fatalf("npm/packages = %v, launcher optionalDependencies = %v; they must match exactly", dirs, declared)
 	}
 	for _, dir := range dirs {
-		pkg := readManifest(t, filepath.Join(root, "packages", dir, "package.json"))
+		pkg := readManifest(t, "npm/packages/"+dir+"/package.json")
 		platform, arch, ok := strings.Cut(strings.TrimPrefix(dir, "fabrica-cli-"), "-")
 		if !ok {
 			t.Fatalf("%s: name is not fabrica-cli-<os>-<cpu>", dir)
@@ -91,7 +95,7 @@ func TestPlatformPackagesMatchTheLauncher(t *testing.T) {
 
 // Publishing stays on OIDC trusted publishing with no npm token.
 func TestReleasePublishesWithOIDCAndNoNPMToken(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "release.yml"))
+	data, err := fs.ReadFile(repo, ".github/workflows/release.yml")
 	if err != nil {
 		t.Fatal(err)
 	}
