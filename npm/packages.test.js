@@ -40,6 +40,7 @@ test("the launcher has no install-time script", () => {
     assert.equal(main.scripts?.[hook], undefined, `launcher must not declare scripts.${hook}`);
   }
   assert.equal(main.binaryChecksums, undefined, "checksums belong to the registry integrity check now");
+  assert.equal(fs.existsSync(path.join(__dirname, "install.js")), false, "npm/install.js must not come back");
 });
 
 test("no shipped npm source extracts an archive", () => {
