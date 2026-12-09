@@ -13,8 +13,13 @@ linters:
     - unconvert
     - gosec
     - dupl
+    - forbidigo
 
   settings:
+    forbidigo:
+      forbid:
+        - pattern: '^time\.Sleep$'
+          msg: bare time.Sleep ignores Ctrl+C for the whole interval; wait with provision.WaitInterval(ctx, d) via a waitCtx/SleepCtx seam (internal/cloud/aws uses its own sleepCtx, which cannot import cmd/internal/provision)
     gosec:
       excludes:
         - G104  # unhandled errors — intentional for best-effort cleanup
@@ -30,6 +35,9 @@ linters:
       - std-error-handling
       - common-false-positives
     rules:
+      - path: _test\.go$
+        linters:
+          - forbidigo
       - linters:
           - staticcheck
         text: "ST1005"

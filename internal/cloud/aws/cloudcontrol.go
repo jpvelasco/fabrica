@@ -179,7 +179,9 @@ func (c *resourceClients) pollForIdentifier(ctx context.Context, r *fabricac.Res
 			r.Identifier = id
 			return nil
 		}
-		time.Sleep(2 * time.Second)
+		if err := sleepCtx(ctx, 2*time.Second); err != nil {
+			return fmt.Errorf("waiting for %s identifier: %w", r.TypeName, err)
+		}
 	}
 	return fmt.Errorf("timed out waiting for %s identifier (60s) — check the AWS console and retry", r.TypeName)
 }

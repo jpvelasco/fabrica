@@ -126,10 +126,8 @@ func (s *ec2Service) TagInstanceVolumes(ctx context.Context, instanceID string, 
 			vols = out.Volumes
 			break
 		}
-		select {
-		case <-ctx.Done():
-			return fmt.Errorf("waiting for volumes on %s: %w", instanceID, ctx.Err())
-		case <-time.After(2 * time.Second):
+		if err := sleepCtx(ctx, 2*time.Second); err != nil {
+			return fmt.Errorf("waiting for volumes on %s: %w", instanceID, err)
 		}
 	}
 

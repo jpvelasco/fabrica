@@ -1006,6 +1006,27 @@ func TestCreateAsync_PollThenIdentifier(t *testing.T) {
 	}
 }
 
+func TestCreateAsync_CancelledWhilePolling(t *testing.T) {
+	client := &fakeCCClient{
+		createOut: &cloudcontrol.CreateResourceOutput{
+			ProgressEvent: &types.ProgressEvent{RequestToken: awssdk.String("tok-cancel")},
+		},
+		statusOuts: []*cloudcontrol.GetResourceRequestStatusOutput{
+			{ProgressEvent: &types.ProgressEvent{OperationStatus: types.OperationStatusInProgress}},
+		},
+	}
+	rc := newCCTestClients(client, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	r := &fabricac.Resource{TypeName: "AWS::GameLift::Fleet", DesiredState: json.RawMessage(`{}`)}
+	err := rc.createAsync(ctx, r)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("createAsync = %v, want context.Canceled", err)
+	}
+	assertStringContains(t, err.Error(), "waiting for AWS::GameLift::Fleet identifier")
+}
+
 func TestCreateAsync_SDKError(t *testing.T) {
 	client := &fakeCCClient{createErr: fmt.Errorf("access denied")}
 	rc := newCCTestClients(client, nil)
