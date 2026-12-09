@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jpvelasco/fabrica/cmd/globals"
 	"github.com/jpvelasco/fabrica/cmd/internal/provision"
@@ -205,6 +206,7 @@ func TestRestoreSuccess(t *testing.T) {
 		},
 		readCreds: func() (string, error) { return "pw", nil },
 		probeTCP:  func(string) bool { return true },
+		waitCtx:   func(context.Context, time.Duration) error { return nil },
 		runRemote: func(context.Context, string, []string) (cloud.RemoteResult, error) {
 			calls++
 			if calls == 1 {
@@ -378,6 +380,7 @@ func TestRestoreUnreachableProbe(t *testing.T) {
 		},
 		readCreds: func() (string, error) { return "pw", nil },
 		probeTCP:  func(string) bool { return false },
+		waitCtx:   func(context.Context, time.Duration) error { return nil },
 		getResource: func(_ context.Context, r *cloud.Resource) error {
 			r.ActualState = []byte(`{"PrivateIpAddress":"10.0.0.1"}`)
 			return nil
@@ -416,6 +419,7 @@ func TestRestoreWithProbeAndGetResource(t *testing.T) {
 		},
 		readCreds: func() (string, error) { return "pw", nil },
 		probeTCP:  func(string) bool { return true },
+		waitCtx:   func(context.Context, time.Duration) error { return nil },
 		getResource: func(_ context.Context, r *cloud.Resource) error {
 			r.ActualState = []byte(`{"PrivateIpAddress":"10.0.0.1"}`)
 			return nil
@@ -433,5 +437,24 @@ func TestRestoreWithProbeAndGetResource(t *testing.T) {
 	}
 	if st.GetModule("perforce").Status != "ready" {
 		t.Fatalf("status = %s", st.GetModule("perforce").Status)
+	}
+}
+
+func TestProbeSkippedWhenTheSettleWaitIsCancelled(t *testing.T) {
+	probed := false
+	c := command{
+		probeTCP: func(string) bool { probed = true; return true },
+		waitCtx:  func(context.Context, time.Duration) error { return context.Canceled },
+		getResource: func(_ context.Context, r *cloud.Resource) error {
+			r.ActualState = []byte(`{"PrivateIpAddress":"10.0.0.1"}`)
+			return nil
+		},
+	}
+	status, reachable := c.probeAndDetermineStatus(context.Background(), "i-0123456789abcdef0", "stopped")
+	if reachable || status != "stopped" {
+		t.Errorf("got (%q, %v), want (\"stopped\", false)", status, reachable)
+	}
+	if probed {
+		t.Error("probed TCP after the wait was cancelled")
 	}
 }

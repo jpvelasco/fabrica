@@ -138,12 +138,7 @@ func (p *awsProvider) checkDeadline(ctx context.Context, cmdID, instanceID strin
 }
 
 func (p *awsProvider) waitForNextPoll(ctx context.Context) bool {
-	select {
-	case <-ctx.Done():
-		return false
-	case <-time.After(ssmPollInterval):
-		return true
-	}
+	return sleepCtx(ctx, ssmPollInterval) == nil
 }
 
 func (p *awsProvider) handleInvocationStatus(ctx context.Context, inv *ssm.GetCommandInvocationOutput, cmdID, instanceID string) (fabricac.RemoteResult, bool, error) {

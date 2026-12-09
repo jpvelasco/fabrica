@@ -57,6 +57,7 @@ Confirmation phrase: restore perforce <account-id>`,
 				out:       out,
 				confirm:   prompt.ConfirmExact,
 				probeTCP:  modstatus.DefaultProbeTCP,
+				waitCtx:   provision.WaitInterval,
 			}
 			c.readState = func() (*fabricastate.State, error) { return provision.ReadState(cmd.Context(), rt) }
 			c.readCreds = func() (string, error) {
@@ -84,6 +85,7 @@ type command struct {
 	out       io.Writer
 	confirm   func(string, string) bool
 	probeTCP  func(string) bool
+	waitCtx   func(context.Context, time.Duration) error
 
 	readState   func() (*fabricastate.State, error)
 	writeState  func(*fabricastate.State) error
@@ -263,7 +265,11 @@ func (c command) probeAndDetermineStatus(ctx context.Context, instanceID string,
 		return currentStatus, false
 	}
 
-	time.Sleep(2 * time.Second)
+	// Give the freshly restarted server a moment before the first probe. A
+	// cancelled wait reports unreachable rather than probing on a dead context.
+	if err := c.waitCtx(ctx, 2*time.Second); err != nil {
+		return currentStatus, false
+	}
 	if c.probeTCP(fmt.Sprintf("%s:%d", actual.PrivateIPAddress, p4Port)) {
 		return "ready", true
 	}

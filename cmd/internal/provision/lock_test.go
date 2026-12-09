@@ -343,10 +343,10 @@ func TestAcquireStateLockHealthyHeartbeatKeepsContext(t *testing.T) {
 		if time.Now().After(deadline) {
 			break
 		}
-		time.Sleep(5 * time.Millisecond)
+		time.Sleep(5 * time.Millisecond) //nolint:forbidigo // test fixture waits on real wall-clock; forbidigo targets production code
 	}
 	// Settle inside the lease the last observed renewal just extended.
-	time.Sleep(50 * time.Millisecond)
+	time.Sleep(50 * time.Millisecond) //nolint:forbidigo // test fixture waits on real wall-clock; forbidigo targets production code
 	if ctx.Err() != nil {
 		t.Fatalf("command context cancelled by healthy heartbeat: %v", ctx.Err())
 	}
@@ -373,14 +373,14 @@ func TestAcquireStateLockReleaseJoinsHeartbeat(t *testing.T) {
 	// then release and pin the renewal count.
 	deadline := time.Now().Add(2 * time.Second)
 	for locker.renews.Load() == 0 && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
+		time.Sleep(5 * time.Millisecond) //nolint:forbidigo // test fixture waits on real wall-clock; forbidigo targets production code
 	}
 	release()
 	settled := locker.renews.Load()
 
 	// Well past two heartbeat intervals: a heartbeat that outlived the
 	// release would have renewed again by now.
-	time.Sleep(150 * time.Millisecond)
+	time.Sleep(150 * time.Millisecond) //nolint:forbidigo // test fixture waits on real wall-clock; forbidigo targets production code
 	if got := locker.renews.Load(); got != settled {
 		t.Errorf("renews after release = %d, want %d (heartbeat must not outlive release)", got, settled)
 	}
