@@ -75,7 +75,7 @@ Guidance, not provisioned: `ci pipeline` prints the CodePipeline path (no CodePi
 
 **Telemetry: none.** Fabrica sends nothing to the maintainer — no telemetry, no
 update check, no crash reporting. It talks only to your AWS account, your own
-provisioned hosts, and (for npm installs) GitHub Releases.
+provisioned hosts.
 
 ### CLI host (where you run `fabrica`)
 
@@ -83,7 +83,6 @@ provisioned hosts, and (for npm installs) GitHub Releases.
 |-------------|-----|--------|
 | AWS APIs in your account (EC2, S3, DynamoDB, IAM, Cloud Control, CodeBuild, GameLift, SSM, STS) | All provisioning, state, and status work | AWS SDK v2, `internal/cloud/aws` |
 | Your own provisioned hosts (private IPs): Horde `:5000`, DDC `/health/ready`, readiness TCP probes (`:1666`, `:5000`, `:41339`, `:8443`) | Status probes, `horde submit`, `ci trigger` | `cmd/horde/submit/client.go`, `internal/ddc/edges.go`, `cmd/internal/modstatus/modstatus.go` |
-| `github.com` + GitHub asset redirect hosts (`objects.githubusercontent.com`, `github-production-release-asset.githubusercontent.com`, `release-assets.githubusercontent.com`) | npm wrapper only: binary download on install/first run, host-allowlisted + SHA-256 verified | `npm/install.js` |
 
 ### Provisioned instances (fetched by the operator's instances at boot/bake, not by the CLI)
 
@@ -106,7 +105,7 @@ HCL), add it to the table in the same change.
 Fabrica ships as a single Go binary. Two ways to get it:
 
 ```bash
-# Via npm (downloads the matching prebuilt binary for your platform):
+# Via npm (installs the prebuilt binary for your platform from the registry):
 npm install -g fabrica-cli
 # …or run without installing:
 npx fabrica-cli --help

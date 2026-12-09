@@ -1,0 +1,21 @@
+{
+  "name": "fabrica-cli-linux-arm64",
+  "version": "0.0.0",
+  "description": "Linux arm64 binary for fabrica-cli",
+  "os": [
+    "linux"
+  ],
+  "cpu": [
+    "arm64"
+  ],
+  "files": [
+    "bin/",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.txt"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jpvelasco/fabrica.git"
+  }
+}

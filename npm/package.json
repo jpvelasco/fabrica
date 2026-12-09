@@ -15,8 +15,14 @@
     "fabrica": "run.js"
   },
   "scripts": {
-    "postinstall": "node install.js",
     "test": "node --test"
+  },
+  "optionalDependencies": {
+    "fabrica-cli-linux-x64": "0.0.0",
+    "fabrica-cli-linux-arm64": "0.0.0",
+    "fabrica-cli-darwin-x64": "0.0.0",
+    "fabrica-cli-darwin-arm64": "0.0.0",
+    "fabrica-cli-win32-x64": "0.0.0"
   },
   "os": [
     "linux",
@@ -48,11 +54,8 @@
     "game-studio"
   ],
   "files": [
-    "install.js",
     "run.js",
-    "bin/",
     "LICENSE",
     "THIRD_PARTY_NOTICES.txt"
-  ],
-  "binaryChecksums": {}
+  ]
 }
