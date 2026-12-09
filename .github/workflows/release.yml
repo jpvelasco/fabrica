@@ -101,16 +101,29 @@ jobs:
       # trusted publishing (id-token above); each package needs a trusted
       # publisher configured on npmjs.com, and no npm token is used.
       - name: Publish platform packages
+        # An already-published version is skipped only when the registry's
+        # integrity matches the tarball built here. A mismatch fails the run,
+        # so a squatted or stale package can never be pinned by the launcher.
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
           for dir in npm/packages/*/; do
-            name="$(node -p "require('./${dir}package.json').name")"
-            [ -n "$name" ] && [ "$name" != undefined ] || exit 1
-            if [ "$(npm view "${name}@${VERSION}" version 2>/dev/null)" = "$VERSION" ]; then
-              echo "${name}@${VERSION} is already on npm; skipping publish"
-              continue
-            fi
-            (cd "$dir" && npm version "$VERSION" --no-git-tag-version && npm publish --access public)
+            (
+              cd "$dir"
+              name="$(node -p "require('./package.json').name")"
+              [ -n "$name" ] && [ "$name" != undefined ] || exit 1
+              npm version "$VERSION" --no-git-tag-version
+              if [ "$(npm view "${name}@${VERSION}" version 2>/dev/null)" = "$VERSION" ]; then
+                local_integrity="$(npm pack --dry-run --json | jq -er '.[0].integrity')"
+                remote_integrity="$(npm view "${name}@${VERSION}" dist.integrity)"
+                if [ "$local_integrity" != "$remote_integrity" ]; then
+                  echo "::error::${name}@${VERSION} is on npm with different contents than this build; refusing to reuse it"
+                  exit 1
+                fi
+                echo "${name}@${VERSION} is already on npm with identical contents; skipping publish"
+              else
+                npm publish --access public
+              fi
+            )
           done
 
       - name: Publish npm package
