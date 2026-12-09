@@ -52,6 +52,9 @@ func TestLauncherHasNoInstallTimeDownload(t *testing.T) {
 	if launcher.BinaryChecksums != nil {
 		t.Error("npm/package.json has binaryChecksums; the registry's integrity check covers the platform packages")
 	}
+	if _, err := fs.Stat(repo, "npm/install.js"); err == nil {
+		t.Error("npm/install.js exists; the archive download and extraction path was removed on purpose")
+	}
 }
 
 func TestPlatformPackagesMatchTheLauncher(t *testing.T) {
