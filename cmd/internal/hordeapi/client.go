@@ -70,7 +70,7 @@ func Probe(ctx context.Context, client *http.Client, c horde.Connection, private
 	if err != nil {
 		return fmt.Errorf("building Horde listener probe: %w", err)
 	}
-	resp, err := client.Do(req) //nolint:gosec // normalized recorded coordinator endpoint
+	resp, err := client.Do(req)
 	if err != nil {
 		return fmt.Errorf("verifying Horde transport: %w", err)
 	}
