@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`horde.agents.volumeSize` and `horde agents create --volume-size` size the agent root volume (#761).** The generated agent AMI's root is 50 GiB, which a UE 5.8 stream sync (about 100 GB before intermediates) does not fit. The size is applied at launch as a launch-template mapping on the AMI's own root device, read at create time, and the filesystem grows on boot. Unset keeps the AMI's size. Create refuses before any write if the AMI's root device cannot be read.
 
+### Changed
+
+- **Dependabot groups follow one convention (#773).** `github.com/aws/*` (minor and patch) forms the `aws-sdk` group, so `smithy-go` rides with the AWS SDK bump instead of opening its own PR. The other Go bumps (minor and patch) form `gomod`. For GitHub Actions, `codeql-action` and `artifact-actions` (upload and download, which must move in lockstep) group every update type, and everything else forms `actions` for minor and patch. Majors outside those two stay ungrouped so an API break is reviewed alone, and security updates still arrive as individual PRs. This replaces the single catch-all group per ecosystem that the hardening baseline wrote.
+
 ### Fixed
 
 - **A create that fails on `InsufficientInstanceCapacity` now says what to do about it (#759).** The instance step names the transient cause with the remedies (retry later, a different instance type, or a subnet in another availability zone), and a re-run against the resulting partial module says that only the instance is missing and gives the same advice, instead of only naming the cleanup command. This applies to every module that launches a single instance. Resuming the create without the terminate-and-recreate round trip is not done yet; #759 stays open for it.

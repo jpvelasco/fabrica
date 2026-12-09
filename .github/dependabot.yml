@@ -1,21 +1,51 @@
-# Dependency updates for the detected ecosystems (github-actions from the
-# generic baseline plus gomod detected from the root go.mod). Monorepos with
-# manifests in subdirectories need one entry per directory — add those by hand.
+# Dependency updates for github-actions and the root go.mod. Group names follow
+# the convention shared across the maintainer's repos: aws-sdk, otel, gomod,
+# codeql-action, artifact-actions, actions. otel is omitted here because this
+# repo does not depend on go.opentelemetry.io. Groups apply to version updates
+# only, so security updates still arrive as individual PRs. Majors stay
+# ungrouped (an API break is reviewed alone) except where actions must move in
+# lockstep. Monorepos with manifests in subdirectories need one entry per
+# directory — add those by hand.
 version: 2
 updates:
-  - package-ecosystem: "github-actions"
-    directory: "/"
-    schedule:
-      interval: "weekly"
-    groups:
-      github-actions:
-        patterns:
-          - "*"
   - package-ecosystem: "gomod"
     directory: "/"
     schedule:
       interval: "weekly"
     groups:
+      # github.com/aws/* includes smithy-go, which otherwise opens its own PR
+      # beside the grouped AWS SDK bump.
+      aws-sdk:
+        patterns:
+          - "github.com/aws/*"
+        update-types: ["minor", "patch"]
       gomod:
         patterns:
           - "*"
+        exclude-patterns:
+          - "github.com/aws/*"
+        update-types: ["minor", "patch"]
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    groups:
+      # The CodeQL actions and the artifact upload/download pair must move in
+      # lockstep, so their majors are grouped too.
+      codeql-action:
+        patterns:
+          - "github/codeql-action*"
+        update-types: ["major", "minor", "patch"]
+      artifact-actions:
+        patterns:
+          - "actions/upload-artifact"
+          - "actions/download-artifact"
+        update-types: ["major", "minor", "patch"]
+      actions:
+        patterns:
+          - "*"
+        exclude-patterns:
+          - "github/codeql-action*"
+          - "actions/upload-artifact"
+          - "actions/download-artifact"
+        update-types: ["minor", "patch"]
