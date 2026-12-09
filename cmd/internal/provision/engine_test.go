@@ -302,3 +302,49 @@ func TestExecuteStepPostCreate(t *testing.T) {
 		t.Errorf("err = %v, want wrapped post-create failure", postErr)
 	}
 }
+
+func TestExecuteStepCapacityErrorGetsRemedy(t *testing.T) {
+	capacity := errors.New("operation error EC2: RunInstances, api error InsufficientInstanceCapacity: We currently do not have sufficient g4dn.xlarge capacity")
+	tests := []struct {
+		name     string
+		typeName string
+		err      error
+		wantHint bool
+	}{
+		{"instance with no capacity", cloud.TypeAWSEC2Instance, capacity, true},
+		{"instance with another error", cloud.TypeAWSEC2Instance, errors.New("UnauthorizedOperation"), false},
+		{"other resource naming the code", "AWS::EC2::SecurityGroup", capacity, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			step := CreateStep{
+				Label:             "Instance",
+				TypeName:          tc.typeName,
+				BuildDesiredState: func() ([]byte, error) { return json.Marshal(map[string]any{}) },
+			}
+			_, err := ExecuteStep(context.Background(), step, "m", "v", "s", nil, fabricastate.NewState("", ""), &testWriter{},
+				func(context.Context, *cloud.Resource) error { return tc.err }, func(*fabricastate.State) error { return nil })
+			if err == nil || !errors.Is(err, tc.err) {
+				t.Fatalf("err = %v, want it to wrap %v", err, tc.err)
+			}
+			got := strings.Contains(err.Error(), "choose a different instance type")
+			if got != tc.wantHint {
+				t.Errorf("remedy present = %v, want %v:\n%v", got, tc.wantHint, err)
+			}
+		})
+	}
+}
+
+func TestPartialModuleErrorHintsCapacityWhenOnlyTheInstanceIsMissing(t *testing.T) {
+	mod := &fabricastate.ModuleState{Name: "workstation", Status: "provisioning", Resources: []fabricastate.ModuleResource{{TypeName: "AWS::EC2::SecurityGroup"}}}
+	only := partialModuleError(mod, []string{cloud.TypeAWSEC2Instance}, "fabrica workstation terminate").Error()
+	for _, want := range []string{"Only the instance is missing", "InsufficientInstanceCapacity", "another availability zone", "fabrica workstation terminate"} {
+		if !strings.Contains(only, want) {
+			t.Errorf("error should contain %q:\n%s", want, only)
+		}
+	}
+	several := partialModuleError(mod, []string{cloud.TypeAWSEC2Instance, "AWS::IAM::Role"}, "fabrica workstation terminate").Error()
+	if strings.Contains(several, "Only the instance is missing") {
+		t.Errorf("a module missing more than the instance must not get the capacity hint:\n%s", several)
+	}
+}

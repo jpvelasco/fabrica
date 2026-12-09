@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/jpvelasco/fabrica/cmd/globals"
+	"github.com/jpvelasco/fabrica/internal/cloud"
 	fabricastate "github.com/jpvelasco/fabrica/internal/state"
 )
 
@@ -162,12 +163,23 @@ func partialModuleError(mod *fabricastate.ModuleState, missing []string, cleanup
 	return fmt.Errorf(
 		"%s state is recorded with status %q and %s, but a complete %s module needs %s.\n"+
 			"This is a partially provisioned module from an interrupted create; fabrica will not create on top of it.\n"+
-			"Run '%s' to remove the recorded resources, then run create again.",
+			"Run '%s' to remove the recorded resources, then run create again.%s",
 		mod.Name,
 		mod.Status,
 		recordedText,
 		mod.Name,
 		strings.Join(missing, ", "),
 		cleanupCommand,
+		instanceOnlyHint(missing),
 	)
+}
+
+// instanceOnlyHint adds the likely cause when the instance is the only
+// resource a partial module lacks: the launch failed after everything else was
+// created, most often for lack of capacity, which is transient.
+func instanceOnlyHint(missing []string) string {
+	if len(missing) != 1 || missing[0] != cloud.TypeAWSEC2Instance {
+		return ""
+	}
+	return "\nOnly the instance is missing. If its launch failed with " + capacityCode + ", retry after the cleanup, or choose a different instance type or a subnet in another availability zone."
 }
