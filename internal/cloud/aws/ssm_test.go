@@ -258,7 +258,7 @@ func TestRunCommand_GetErrorThenContextCancel(t *testing.T) {
 	p := testProviderWithSSM(m)
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() {
-		time.Sleep(50 * time.Millisecond)
+		time.Sleep(50 * time.Millisecond) //nolint:forbidigo // test fixture waits on real wall-clock; forbidigo targets production code
 		cancel()
 	}()
 	if _, err := p.RunCommand(ctx, "i-1", []string{"echo"}); err == nil {
@@ -280,7 +280,7 @@ func TestRunCommand_ContextCancelDuringPoll(t *testing.T) {
 	p := testProviderWithSSM(m)
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() {
-		time.Sleep(50 * time.Millisecond)
+		time.Sleep(50 * time.Millisecond) //nolint:forbidigo // test fixture waits on real wall-clock; forbidigo targets production code
 		cancel()
 	}()
 	if _, err := p.RunCommand(ctx, "i-1", []string{"echo"}); err == nil {

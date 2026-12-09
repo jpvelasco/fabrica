@@ -90,7 +90,7 @@ func TestIntegrationCI(t *testing.T) {
 		t.Fatalf("creating IAM role: %v", err)
 	}
 	// IAM role propagation can lag before CodeBuild accepts it as a service role.
-	time.Sleep(10 * time.Second)
+	time.Sleep(10 * time.Second) //nolint:forbidigo // test fixture waits on real wall-clock; forbidigo targets production code
 
 	created, err := runner.EnsureProject(ctx, ci.ProjectSpec(plan, roleARN, ""))
 	if err != nil {
