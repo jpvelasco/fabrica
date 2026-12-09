@@ -56,7 +56,7 @@ func (c *hordeHTTPClient) SubmitJob(ctx context.Context, jobReq horde.CreateJobR
 		req.Header.Set("Authorization", "ServiceAccount "+c.token)
 	}
 
-	resp, err := c.http.Do(req) //nolint:gosec // URL sourced from provisioned instance state, not user input
+	resp, err := c.http.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("connecting to Horde at %s: %w", c.baseURL, err)
 	}
@@ -122,7 +122,7 @@ func (c *hordeHTTPClient) jobsRouteMissing(ctx context.Context) bool {
 		req.Header.Set("Authorization", "ServiceAccount "+c.token)
 	}
 
-	resp, err := c.http.Do(req) //nolint:gosec // URL sourced from provisioned instance state, not user input
+	resp, err := c.http.Do(req)
 	if err != nil {
 		return false
 	}
@@ -139,7 +139,7 @@ func (c *hordeHTTPClient) GetJobStatus(ctx context.Context, jobID string) (horde
 		req.Header.Set("Authorization", "ServiceAccount "+c.token)
 	}
 
-	resp, err := c.http.Do(req) //nolint:gosec // URL sourced from provisioned instance state, not user input
+	resp, err := c.http.Do(req)
 	if err != nil {
 		return horde.JobStatus{}, fmt.Errorf("connecting to Horde at %s: %w", c.baseURL, err)
 	}
