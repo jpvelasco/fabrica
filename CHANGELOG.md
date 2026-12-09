@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Dependabot patch and minor PRs enable auto-merge (#773).** A new `dependabot-auto-merge` workflow turns on squash auto-merge for Dependabot PRs whose update type is patch or minor, so they land once every required check passes; it never merges directly and does not change the `protect-main` ruleset. Majors, and any PR that edits `release.yml` or another workflow that runs `npm publish`, are left for a human, because those publish with OIDC trusted publishing and provenance. A test pins those properties.
 - **`horde.agents.volumeSize` and `horde agents create --volume-size` size the agent root volume (#761).** The generated agent AMI's root is 50 GiB, which a UE 5.8 stream sync (about 100 GB before intermediates) does not fit. The size is applied at launch as a launch-template mapping on the AMI's own root device, read at create time, and the filesystem grows on boot. Unset keeps the AMI's size. Create refuses before any write if the AMI's root device cannot be read.
 
 ### Changed
