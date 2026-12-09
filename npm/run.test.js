@@ -9,7 +9,8 @@ const path = require("node:path");
 
 const { locateBinary, platformPackage } = require("./run.js");
 
-const DEPS = { "fabrica-cli-linux-x64": "1.2.3", "fabrica-cli-win32-x64": "1.2.3" };
+const WINDOWS_PACKAGE = "@devrecon/fabrica-windows-x64";
+const DEPS = { "fabrica-cli-linux-x64": "1.2.3", [WINDOWS_PACKAGE]: "1.2.3" };
 const PKG = { version: "1.2.3", optionalDependencies: DEPS };
 
 function withTmp(fn) {
@@ -39,6 +40,8 @@ function installPlatform(dir, name, version, binary) {
 
 test("platformPackage only returns declared optional dependencies", () => {
   assert.equal(platformPackage("linux", "x64", DEPS), "fabrica-cli-linux-x64");
+  assert.equal(platformPackage("win32", "x64", DEPS), WINDOWS_PACKAGE);
+  assert.equal(platformPackage("win32", "x64", { "fabrica-cli-win32-x64": "1.2.3" }), undefined);
   assert.equal(platformPackage("freebsd", "x64", DEPS), undefined);
   assert.equal(platformPackage("linux", "x64", undefined), undefined);
   assert.equal(platformPackage("constructor", "", {}), undefined);
@@ -46,9 +49,9 @@ test("platformPackage only returns declared optional dependencies", () => {
 
 test("locateBinary resolves the binary from the matching platform package", () => {
   withTmp((dir) => {
-    const resolve = installPlatform(dir, "fabrica-cli-win32-x64", "1.2.3", "fabrica.exe");
-    const bin = locateBinary({ platform: "win32", arch: "x64", pkg: PKG, dir, resolve });
-    assert.equal(bin, path.join(dir, "node_modules", "fabrica-cli-win32-x64", "bin", "fabrica.exe"));
+    installPlatform(dir, WINDOWS_PACKAGE, "1.2.3", "fabrica.exe");
+    const bin = locateBinary({ platform: "win32", arch: "x64", pkg: PKG, dir });
+    assert.equal(bin, path.join(dir, "node_modules", WINDOWS_PACKAGE, "bin", "fabrica.exe"));
   });
 });
 
@@ -67,7 +70,7 @@ test("locateBinary reports a missing platform package or binary", () => {
     const resolve = installPlatform(dir, "fabrica-cli-linux-x64", "1.2.3", null);
     assert.throws(
       () => locateBinary({ platform: "win32", arch: "x64", pkg: PKG, dir, resolve }),
-      /fabrica-cli-win32-x64 is not installed/
+      /@devrecon\/fabrica-windows-x64 is not installed/
     );
     assert.throws(
       () => locateBinary({ platform: "linux", arch: "x64", pkg: PKG, dir, resolve }),

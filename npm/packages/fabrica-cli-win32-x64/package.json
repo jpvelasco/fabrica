@@ -1,5 +1,5 @@
 {
-  "name": "fabrica-cli-win32-x64",
+  "name": "@devrecon/fabrica-windows-x64",
   "version": "0.0.0",
   "description": "Windows x64 binary for fabrica-cli",
   "os": [

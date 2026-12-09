@@ -16,7 +16,9 @@ function binaryName(platform) {
 // The platform package must be one the launcher declares, so an arbitrary
 // installed package can never be resolved and executed.
 function platformPackage(platform, arch, optionalDependencies) {
-  const name = `fabrica-cli-${platform}-${arch}`;
+  const name = platform === "win32"
+    ? `@devrecon/fabrica-windows-${arch}`
+    : `fabrica-cli-${platform}-${arch}`;
   return Object.hasOwn(optionalDependencies || {}, name) ? name : undefined;
 }
 

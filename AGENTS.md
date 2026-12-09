@@ -201,7 +201,7 @@ GoReleaser builds cross-platform binaries + a GitHub Release; the `npm/` launche
 
 **Cutting a release:**
 1. Decide/confirm the npm package name in `npm/package.json`.
-2. Set up the npm org + a trusted publisher (OIDC) for `fabrica-cli` **and each of the five `fabrica-cli-<os>-<cpu>` platform packages** — one-time, see the npm-init flow. The release workflow publishes the platform packages first, then the launcher.
+2. Configure a GitHub Actions trusted publisher for `fabrica-cli` and every package in its `optionalDependencies`, including `@devrecon/fabrica-windows-x64`. Use `jpvelasco/fabrica`, workflow `release.yml`, an empty environment, and allow `npm publish`. Complete the first workflow publish within two days of creating each configuration. The release workflow publishes the platform packages first, then the launcher.
 3. Move `CHANGELOG.md` `[Unreleased]` → `[X.Y.Z]` with the date.
 4. Add the tag to the `Current stable` lines in `README.md` and `ROADMAP.md` — CI's `release-docs` job fails otherwise.
 5. `git tag vX.Y.Z && git push origin vX.Y.Z` — this triggers `release.yml`. Nothing publishes without a tag.
