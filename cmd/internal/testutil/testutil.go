@@ -29,8 +29,6 @@ import (
 // dirPermOwner is the least-privilege permission for a directory — owner-only
 // rwx. The execute bit is required for directory traversal; this is not
 // analogous to file permissions (which use 0o600).
-//
-//nolint:gomnd // directory permission constant
 const dirPermOwner = 0o700
 
 // fataler is the minimal subset of testing.T needed for WriteStateFile.
