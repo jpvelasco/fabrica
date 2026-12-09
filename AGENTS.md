@@ -43,11 +43,7 @@ cmd/* → internal/{config, state, cost, tags, prompt, cloud}
                                         internal/cloud/aws
 ```
 
-`internal/cloud/*` never imports `internal/state`, `internal/cost`, or any `cmd/*`. Verify after changes:
-
-```bash
-go list -deps ./internal/cloud/...
-```
+`internal/cloud/*` never imports `internal/state`, `internal/cost`, or any `cmd/*`. `internal/cloud/import_guard_test.go` enforces this in `go test`.
 
 ### Key Patterns
 
@@ -69,7 +65,7 @@ go list -deps ./internal/cloud/...
 
 **VPCResolver interface** — when a module needs AWS-specific resolution, define an interface in `internal/<module>/config.go` that the provider implements. Keeps `internal/*` SDK-free.
 
-**VPC wiring via the shared helper** — create/setup commands pass `provision.VPCResolver(rt.Provider)` into their plan constructors; never re-type-assert inline and never pass `nil`. With config `vpcId`/`subnetId` absent, plans resolve the account default VPC; a half-specified pair (one set, one empty) fails fast via `topology.ResolveVPC`. When VPC Block Public Access is on, the default-VPC fallback is refused, and every create flow (dry run included) preflights placement through `provision.NetworkPreflight`.
+**VPC wiring via the shared helper** — create/setup commands pass `provision.VPCResolver(rt.Provider)` into their plan constructors (`cmd/internal/provision/wiring_guard_test.go` enforces this). With config `vpcId`/`subnetId` absent, plans resolve the account default VPC; a half-specified pair (one set, one empty) fails fast via `topology.ResolveVPC`. When VPC Block Public Access is on, the default-VPC fallback is refused, and every create flow (dry run included) preflights placement through `provision.NetworkPreflight`.
 
 **Context-aware polling** — every polling interval goes through `provision.WaitInterval(ctx, d)` via a `waitCtx`/`SleepCtx` seam, so Ctrl+C ends waits immediately instead of after the full interval. Never wire bare `time.Sleep`; never call `http.Get` without `NewRequestWithContext`.
 
