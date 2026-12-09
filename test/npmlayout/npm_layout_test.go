@@ -1,5 +1,6 @@
-// Package npmlayout checks the shape of the npm distribution in the Go test
-// run, because CI does not run `npm test`. The binary ships inside per-platform
+// Package npmlayout checks the shape of the npm distribution (manifests,
+// workflow wiring) in the Go test run; the launcher's own behavior is covered
+// by `npm test`, which the Test job runs. The binary ships inside per-platform
 // optional dependencies; the old postinstall download-and-extract path (with
 // the Windows ZIP step that broke in #691) must not come back.
 package npmlayout_test
