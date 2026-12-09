@@ -88,7 +88,7 @@ func (c command) run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	plan, err := fabricastate.PlanBackendSetup(target, identity, ownership, c.version, effective.Config.Cloud.AWS.Tags)
+	plan, err := fabricastate.PlanBackendSetup(target, identity, ownership, c.version, effective.OperatorTags())
 	if err != nil {
 		return err
 	}

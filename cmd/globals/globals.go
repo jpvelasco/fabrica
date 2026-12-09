@@ -2,6 +2,7 @@ package globals
 
 import (
 	"fmt"
+	"maps"
 
 	"github.com/jpvelasco/fabrica/internal/cloud"
 	"github.com/jpvelasco/fabrica/internal/config"
@@ -70,4 +71,15 @@ func (r Runtime) ConfigFile() string {
 		return config.DefaultFile
 	}
 	return r.ConfigPath
+}
+
+// OperatorTags returns a copy of the operator's cloud.aws.tags, nil when unset
+// or unloaded. Commands read tags here, never from Config.Cloud.AWS.Tags, so a
+// new resource path cannot forget them or mutate the shared config map.
+// TestOperatorTagsAreOnlyReadThroughTheRuntime enforces this.
+func (r Runtime) OperatorTags() map[string]string {
+	if r.Config == nil || len(r.Config.Cloud.AWS.Tags) == 0 {
+		return nil
+	}
+	return maps.Clone(r.Config.Cloud.AWS.Tags)
 }

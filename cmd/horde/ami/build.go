@@ -135,7 +135,7 @@ Examples:
 			cfg.NamePrefix = prefix
 			cfg.Identity = identity
 			cfg.Region = amirecipe.ResolveRegion(cfg.Region, rt.Config.Cloud.AWS.Region)
-			cfg.CloudTags = rt.Config.Cloud.AWS.Tags
+			cfg.CloudTags = rt.OperatorTags()
 			if f := cmd.InheritedFlags().Lookup("dry-run"); f != nil && f.Value.String() == "true" {
 				cfg.DryRun = true
 			}

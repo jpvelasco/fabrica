@@ -259,7 +259,7 @@ func (c command) applyCreate(ctx context.Context, st *fabricastate.State, plan *
 	if err := c.putSecureParameter(ctx, cloud.SecureParameter{
 		Name:  tokenParam,
 		Value: horde.ServiceTokenPlaceholder,
-		Tags:  c.runtime.Config.Cloud.AWS.Tags,
+		Tags:  c.runtime.OperatorTags(),
 	}); err != nil {
 		return fmt.Errorf("creating the service-token SSM parameter %s: %w", tokenParam, err)
 	}
