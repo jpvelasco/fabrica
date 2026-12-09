@@ -8,6 +8,7 @@ package npmlayout_test
 import (
 	"encoding/json"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -64,36 +65,27 @@ func TestPlatformPackagesMatchTheLauncher(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var dirs []string
+	var names []string
 	for _, e := range entries {
-		if e.IsDir() {
-			dirs = append(dirs, e.Name())
+		if !e.IsDir() {
+			continue
 		}
-	}
-	var declared []string
-	for name := range launcher.OptionalDependencies {
-		declared = append(declared, name)
-	}
-	slices.Sort(dirs)
-	slices.Sort(declared)
-	if !slices.Equal(dirs, declared) {
-		t.Fatalf("npm/packages = %v, launcher optionalDependencies = %v; they must match exactly", dirs, declared)
-	}
-	for _, dir := range dirs {
+		dir := e.Name()
 		pkg := readManifest(t, "npm/packages/"+dir+"/package.json")
-		platform, arch, ok := strings.Cut(strings.TrimPrefix(dir, "fabrica-cli-"), "-")
-		if !ok {
-			t.Fatalf("%s: name is not fabrica-cli-<os>-<cpu>", dir)
+		names = append(names, pkg.Name)
+		if len(pkg.OS) != 1 || len(pkg.CPU) != 1 || dir != "fabrica-cli-"+pkg.OS[0]+"-"+pkg.CPU[0] {
+			t.Errorf("%s: build directory does not match manifest os/cpu %v/%v", dir, pkg.OS, pkg.CPU)
 		}
-		if pkg.Name != dir || !slices.Equal(pkg.OS, []string{platform}) || !slices.Equal(pkg.CPU, []string{arch}) {
-			t.Errorf("%s: manifest name/os/cpu = %s/%v/%v, want %s/[%s]/[%s]", dir, pkg.Name, pkg.OS, pkg.CPU, dir, platform, arch)
-		}
-		if pkg.Version != launcher.OptionalDependencies[dir] {
-			t.Errorf("%s: version %s does not match the launcher's pin %s", dir, pkg.Version, launcher.OptionalDependencies[dir])
+		if pin := launcher.OptionalDependencies[pkg.Name]; pkg.Version != pin {
+			t.Errorf("%s: version %s does not match the launcher's pin %s", pkg.Name, pkg.Version, pin)
 		}
 		if !slices.Contains(pkg.Files, "bin/") {
 			t.Errorf("%s: files = %v, must include bin/", dir, pkg.Files)
 		}
+	}
+	slices.Sort(names)
+	if declared := slices.Sorted(maps.Keys(launcher.OptionalDependencies)); !slices.Equal(names, declared) {
+		t.Errorf("platform package names = %v, launcher optionalDependencies = %v", names, declared)
 	}
 }
 

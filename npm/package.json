@@ -22,7 +22,7 @@
     "fabrica-cli-linux-arm64": "0.0.0",
     "fabrica-cli-darwin-x64": "0.0.0",
     "fabrica-cli-darwin-arm64": "0.0.0",
-    "fabrica-cli-win32-x64": "0.0.0"
+    "@devrecon/fabrica-windows-x64": "0.0.0"
   },
   "os": [
     "linux",

@@ -9,6 +9,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { platformPackage } = require("./run.js");
 
 function readPackage(file) {
   return JSON.parse(fs.readFileSync(file, "utf8"));
@@ -18,19 +19,18 @@ const main = readPackage(path.join(__dirname, "package.json"));
 const packagesDir = path.join(__dirname, "packages");
 
 test("platform packages match the launcher's optional dependencies", () => {
-  const dirs = fs.readdirSync(packagesDir).sort();
-  assert.deepEqual(dirs, Object.keys(main.optionalDependencies).sort());
-
-  for (const dir of dirs) {
+  const names = fs.readdirSync(packagesDir).map((dir) => {
     const pkg = readPackage(path.join(packagesDir, dir, "package.json"));
     const [, platform, arch] = dir.match(/^fabrica-cli-([a-z0-9]+)-([a-z0-9]+)$/);
-    assert.equal(pkg.name, dir);
-    assert.equal(pkg.version, main.optionalDependencies[dir]);
+    assert.equal(pkg.name, platformPackage(platform, arch, main.optionalDependencies));
+    assert.equal(pkg.version, main.optionalDependencies[pkg.name]);
     assert.deepEqual(pkg.os, [platform]);
     assert.deepEqual(pkg.cpu, [arch]);
     assert.deepEqual(pkg.files, ["bin/", "LICENSE", "THIRD_PARTY_NOTICES.txt"]);
     assert.ok(main.os.includes(platform) && main.cpu.includes(arch), `${dir} outside launcher os/cpu`);
-  }
+    return pkg.name;
+  });
+  assert.deepEqual(names.sort(), Object.keys(main.optionalDependencies).sort());
 });
 // The postinstall download-and-extract path (including the Windows ZIP
 // extraction that broke in #691) is gone for good: the binary ships inside the

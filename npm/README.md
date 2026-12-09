@@ -29,8 +29,8 @@ npx fabrica-cli --help
 ```
 
 This package is a thin launcher. The prebuilt `fabrica` binary ships inside a
-per-platform package (`fabrica-cli-<os>-<arch>`, for example
-`fabrica-cli-win32-x64`) that npm installs as an optional dependency for your
+per-platform package (for example, `@devrecon/fabrica-windows-x64` on Windows
+or `fabrica-cli-linux-x64` on Linux x64) that npm installs as an optional dependency for your
 platform. No install scripts run, so `--allow-scripts` and `ignore-scripts=true`
 policies do not affect installation, and the binary comes from the npm
 registry, not a separate download.
