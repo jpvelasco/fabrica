@@ -1,0 +1,79 @@
+name: Dependabot auto-merge
+
+# Enables squash auto-merge on Dependabot patch/minor PRs. Auto-merge still
+# waits for every required check in the protect-main ruleset; this workflow
+# never merges anything itself and does not weaken the ruleset.
+#
+# Never auto-merged: semver-major bumps, and any PR that edits release.yml or
+# another workflow that runs `npm publish`. Those publish with OIDC trusted
+# publishing and provenance, so a bot should not land changes on that path
+# even when the bump is a patch.
+
+on:
+  pull_request:
+    branches: ["main"]
+
+permissions: {}
+
+jobs:
+  auto-merge:
+    name: dependabot-auto-merge
+    if: github.event.pull_request.user.login == 'dependabot[bot]' && github.actor == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Fetch Dependabot metadata
+        id: metadata
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98  # v3.1.0
+        with:
+          github-token: ${{ github.token }}
+
+      - name: Enable auto-merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPOSITORY: ${{ github.repository }}
+          UPDATE_TYPE: ${{ steps.metadata.outputs.update-type }}
+        run: |
+          set -euo pipefail
+
+          case "$UPDATE_TYPE" in
+            version-update:semver-patch | version-update:semver-minor) ;;
+            *)
+              echo "::notice::Not auto-merging: update type is '${UPDATE_TYPE:-unknown}', only patch and minor are eligible."
+              exit 0
+              ;;
+          esac
+
+          # Fail closed: if the changed files or a workflow body cannot be read,
+          # the PR is left for a human.
+          files="$(gh pr view "$PR_NUMBER" --repo "$REPOSITORY" --json files --jq '.files[].path')"
+          if [ -z "$files" ]; then
+            echo "::notice::Not auto-merging: could not list the changed files."
+            exit 0
+          fi
+
+          while IFS= read -r path; do
+            case "$path" in
+              .github/workflows/release.yml)
+                echo "::notice::Not auto-merging: $path is the publish workflow."
+                exit 0
+                ;;
+              .github/workflows/*)
+                body="$(gh api "repos/${REPOSITORY}/contents/${path}?ref=main" --jq .content | base64 -d)" || {
+                  echo "::notice::Not auto-merging: could not read $path on main."
+                  exit 0
+                }
+                if printf '%s' "$body" | grep -q 'npm publish'; then
+                  echo "::notice::Not auto-merging: $path runs npm publish."
+                  exit 0
+                fi
+                ;;
+            esac
+          done <<< "$files"
+
+          gh pr merge "$PR_URL" --auto --squash
