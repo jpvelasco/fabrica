@@ -51,7 +51,8 @@ test("locateBinary resolves the binary from the matching platform package", () =
   withTmp((dir) => {
     installPlatform(dir, WINDOWS_PACKAGE, "1.2.3", "fabrica.exe");
     const bin = locateBinary({ platform: "win32", arch: "x64", pkg: PKG, dir });
-    assert.equal(bin, path.join(dir, "node_modules", WINDOWS_PACKAGE, "bin", "fabrica.exe"));
+    const expected = path.join(dir, "node_modules", WINDOWS_PACKAGE, "bin", "fabrica.exe");
+    assert.equal(fs.realpathSync(bin), fs.realpathSync(expected));
   });
 });
 
