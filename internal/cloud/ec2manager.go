@@ -1,6 +1,12 @@
 package cloud
 
-import "context"
+import (
+	"context"
+	"errors"
+)
+
+// ErrInsufficientInstanceCapacity marks a definitive EC2 launch rejection with no instance.
+var ErrInsufficientInstanceCapacity = errors.New("InsufficientInstanceCapacity")
 
 // EC2InstanceManager performs lifecycle operations on EC2 instances that are not
 // available through the Cloud Control API (stop, start).

@@ -124,20 +124,3 @@ func TestNewCreateNonce(t *testing.T) {
 }
 
 var nonceHex = regexp.MustCompile(`^[0-9a-f]{32}$`)
-
-func TestNewSessionPasswordNonce(t *testing.T) {
-	a, err := NewSessionPasswordNonce()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !nonceHex.MatchString(a) {
-		t.Fatalf("nonce %q, want 32 hex chars", a)
-	}
-	b, err := NewSessionPasswordNonce()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if a == b {
-		t.Fatalf("two nonces matched: %q", a)
-	}
-}

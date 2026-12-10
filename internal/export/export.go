@@ -26,7 +26,6 @@ import (
 	"github.com/jpvelasco/fabrica/internal/naming"
 	"github.com/jpvelasco/fabrica/internal/perforce"
 	"github.com/jpvelasco/fabrica/internal/state"
-	"github.com/jpvelasco/fabrica/internal/stateutil"
 	"github.com/jpvelasco/fabrica/internal/tags"
 	"github.com/jpvelasco/fabrica/internal/workstation"
 )
@@ -416,7 +415,7 @@ func buildModule(prefix naming.Prefix, ms state.ModuleState, cfg *config.Config,
 		if id, ok := tableLogicalIDs[i]; ok {
 			logicalID = id
 		}
-		props := extractProperties(prefix, ms.Name, *r, cfg, account, region, sessionPasswordParamName(ms))
+		props := extractProperties(prefix, ms.Name, *r, cfg, account, region, workstation.RecordedSessionPassword(&ms))
 		if profile, ok := profiles[r.Properties["role"]]; ok {
 			referenceProfile(r.TypeName, props, profile)
 		}
@@ -479,24 +478,6 @@ func loreStoreTableLogicalIDs(ms state.ModuleState) map[int]string {
 		ids[i] = "LoreTable" + strings.ToUpper(suffix)
 	}
 	return ids
-}
-
-// extractProperties builds resource properties from state properties and config.
-// Production state stores camelCase keys (instanceType, volumeSize) in
-// ModuleResource.Properties; this function normalizes them to the IaC-appropriate
-// forms and enriches with config-derived defaults.
-// sessionPasswordParamName returns the per-create DCV session-password
-// parameter name recorded on the workstation instance (Properties
-// "sessionPasswordParameter"). The export layer scopes the inline
-// ssm:GetParameter policy to that exact ARN, matching what create attached.
-// Empty when the module has no recorded name (older state or a partial
-// create), in which case the workstation case emits no parameter policy.
-func sessionPasswordParamName(ms state.ModuleState) string {
-	inst, ok := stateutil.ResourceByType(&ms, "AWS::EC2::Instance")
-	if !ok {
-		return ""
-	}
-	return inst.Properties["sessionPasswordParameter"]
 }
 
 // internalStateKeys are module-internal metadata recorded alongside resources

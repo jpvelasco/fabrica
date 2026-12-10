@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -29,7 +30,7 @@ func (c *resourceClients) fallbackVolumeTags(ctx context.Context, r *fabricac.Re
 		return err
 	}
 	if fbErr := c.createInstanceWithVolumeTags(ctx, r); fbErr != nil {
-		return fmt.Errorf("%w; RunInstances fallback failed: %v", err, fbErr)
+		return fmt.Errorf("%w; RunInstances fallback failed: %w", err, fbErr)
 	}
 	return nil
 }
@@ -102,6 +103,10 @@ func (c *resourceClients) createInstanceWithVolumeTags(ctx context.Context, r *f
 		err = fmt.Errorf("EC2 client is not configured")
 	}
 	if err != nil {
+		var api interface{ ErrorCode() string }
+		if errors.As(err, &api) && api.ErrorCode() == fabricac.ErrInsufficientInstanceCapacity.Error() {
+			err = fmt.Errorf("%w: %w", fabricac.ErrInsufficientInstanceCapacity, err)
+		}
 		return fmt.Errorf("creating %s via RunInstances: %w", r.TypeName, err)
 	}
 	if out == nil || len(out.Instances) == 0 || out.Instances[0].InstanceId == nil || aws.ToString(out.Instances[0].InstanceId) == "" {

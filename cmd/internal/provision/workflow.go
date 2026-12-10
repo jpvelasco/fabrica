@@ -38,9 +38,12 @@ type CreateSpec[P any] struct {
 	Preflight      func(context.Context) ([]string, error)
 	PrintDryRun    func(P, []string)
 	PrintApplyPlan func(P)
-	Apply          func(context.Context, *fabricastate.State, P) error
-	Runtime        globals.Runtime
-	Operation      string
+	// PrepareResume verifies a partial inventory under the lock before confirmation.
+	// A false result leaves the ordinary partial-module recovery in force.
+	PrepareResume func(context.Context, *fabricastate.ModuleState, []string, P) (bool, error)
+	Apply         func(context.Context, *fabricastate.State, P) error
+	Runtime       globals.Runtime
+	Operation     string
 }
 
 // RunCreate enforces the shared create lifecycle: the network preflight runs
@@ -73,11 +76,21 @@ func RunCreate[P any](ctx context.Context, spec CreateSpec[P]) error {
 		return fmt.Errorf("reading state: %w", err)
 	}
 	if mod := st.GetModule(spec.ModuleName); mod != nil {
-		if missing := incompleteResources(spec.ReadyStatuses, spec.RequiredResources, mod); len(missing) > 0 {
+		missing := incompleteResources(spec.ReadyStatuses, spec.RequiredResources, mod)
+		if len(missing) == 0 {
+			fmt.Fprint(spec.Out, spec.ExistingMessage)
+			return nil
+		}
+		resume := false
+		if spec.PrepareResume != nil {
+			resume, err = spec.PrepareResume(ctx, mod, missing, spec.Plan)
+			if err != nil {
+				return err
+			}
+		}
+		if !resume {
 			return partialModuleError(mod, missing, spec.CleanupCommand)
 		}
-		fmt.Fprint(spec.Out, spec.ExistingMessage)
-		return nil
 	}
 
 	WriteWarnings(spec.Out, warnings)
