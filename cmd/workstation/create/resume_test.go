@@ -205,3 +205,22 @@ func TestCapacityFailureStateWriteError(t *testing.T) {
 		t.Fatal("failed checkpoint discarded the recorded credential")
 	}
 }
+
+func TestCreateRefusesLaunchWithoutSecurityGroupID(t *testing.T) {
+	t.Chdir(t.TempDir())
+	p := &testutil.TestProvider{}
+	c := newTestCommand(&bytes.Buffer{}, p, testutil.NewTestState())
+	c.createResource = func(ctx context.Context, r *cloud.Resource) error {
+		if r.TypeName == cloud.TypeAWSEC2SecurityGroup {
+			return nil // A successful provider response without a physical ID.
+		}
+		return p.Resources().Create(ctx, r)
+	}
+	err := c.run(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "security group ID") {
+		t.Fatalf("create returned %v, want a missing security group ID error", err)
+	}
+	if slices.Contains(p.CreatedTypes, cloud.TypeAWSEC2Instance) || len(p.DeletedParameters) != 1 {
+		t.Fatalf("created %v, deleted %d password parameters", p.CreatedTypes, len(p.DeletedParameters))
+	}
+}
