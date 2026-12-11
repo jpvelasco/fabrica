@@ -3,6 +3,7 @@ package create
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"strconv"
@@ -71,15 +72,16 @@ per-create name /<namePrefix>/workstation/<create-nonce>/dcv-password
 concurrent create cannot clobber another instance's password. Cloud-init
 reads it with aws ssm get-parameter; the instance role may ssm:GetParameter
 on that parameter ARN only. .fabrica/workstation-credentials.yaml stays the
-operator source of truth. The name is recorded in state on the instance, and
-terminate deletes that recorded name. A create that fails before the instance
-exists deletes the parameter too; once the instance exists the parameter stays
-so cloud-init can read it.
+operator source of truth. State records the parameter name on the security
+group before launch and on the instance after launch. Terminate deletes that
+recorded name. On a fresh create, setup failures before launch and launch
+rejections for reasons other than insufficient capacity delete the parameter.
 
-State is written after each resource, so an interrupted create leaves a
-recoverable record. Re-running create on a complete module exits cleanly; on
-a partial one it fails and names the missing resources plus the cleanup
-command to run first.
+If EC2 reports InsufficientInstanceCapacity before launching the instance,
+create retains the prerequisites and the original DCV password. Run create
+again to verify them and launch just the instance. You can change the instance
+type or use a different subnet in the same VPC. Other incomplete inventories
+show the cleanup command. Re-running create on a complete module exits cleanly.
 
 A random DCV session password is written to .fabrica/workstation-credentials.yaml.
 
@@ -184,16 +186,8 @@ func (c command) run(ctx context.Context) error {
 	}
 	plan.RootDeviceName = rootDevice
 
-	// Mint the per-create session-password parameter name before any plan is
-	// printed or applied so the dry-run/apply previews name the same
-	// SecureString apply creates. A per-create nonce (not a shared name) keeps
-	// concurrent creates from clobbering one another's password and lets
-	// terminate delete exactly this name.
-	nonce, err := workstation.NewSessionPasswordNonce()
-	if err != nil {
-		return fmt.Errorf("building create plan: %w", err)
-	}
-	if plan.SessionPasswordParameter, err = workstation.SessionPasswordScope(plan.Prefix).NameFor(nonce); err != nil {
+	// A capacity retry replaces this fresh name with the retained parameter under the lock.
+	if plan.SessionPasswordParameter, err = workstation.SessionPasswordScope(plan.Prefix).NewName(); err != nil {
 		return fmt.Errorf("building create plan: %w", err)
 	}
 
@@ -225,6 +219,7 @@ func (c command) run(ctx context.Context) error {
 		Preflight: provision.ProfilePreflight(c.runtime.Provider, plan.Profile, "workstation.instanceProfile", provision.NetworkTarget{
 			Module: "workstation", Placement: "workstation.vpcId and workstation.subnetId", VPCID: plan.VPCID, SubnetID: plan.SubnetID, DefaultVPC: plan.DefaultVPC, InternetAtBoot: true,
 		}),
+		PrepareResume:  c.prepareResume,
 		PrintDryRun:    c.printDryRun,
 		PrintApplyPlan: c.printApplyPlan,
 		Apply:          c.applyCreate,
@@ -292,10 +287,29 @@ func (c command) resolvePerforceAddr(ctx context.Context) (string, error) {
 
 func (c command) applyCreate(ctx context.Context, st *fabricastate.State, plan *workstation.CreatePlan) error {
 	c.writeState = provision.BindStateWriter(ctx, c.runtime, c.writeState)
+	if m := st.GetModule(moduleName); m != nil {
+		// Consume the definite rejection before another launch. A crash or ambiguous
+		// response must never leave permission for a second launch in durable state.
+		st.UpsertModule(moduleName, m.Version, "provisioning", m.Resources)
+		if err := c.writeState(st); err != nil {
+			return fmt.Errorf("recording workstation retry before launch: %w", err)
+		}
+		return c.launch(ctx, st, plan, m.Resources, true)
+	}
 	if c.putSecureParameter == nil || c.deleteParameter == nil {
 		return fmt.Errorf("storing the DCV session password requires a provider with SSM parameter support. Run 'fabrica setup' with the AWS provider.")
 	}
+	if err := c.storePassword(ctx, plan); err != nil {
+		return err
+	}
+	resources, err := c.createPrerequisites(ctx, st, plan)
+	if err != nil {
+		return provision.AbandonSecureParameter(ctx, c.deleteParameter, plan.SessionPasswordParameter, err)
+	}
+	return c.launch(ctx, st, plan, resources, false)
+}
 
+func (c command) storePassword(ctx context.Context, plan *workstation.CreatePlan) error {
 	sessionPass, err := credentials.GeneratePassword(passwordLen)
 	if err != nil {
 		return fmt.Errorf("generating session password: %w", err)
@@ -325,39 +339,36 @@ func (c command) applyCreate(ctx context.Context, st *fabricastate.State, plan *
 	}
 	fmt.Fprintf(c.out, "Stored DCV session password in SSM parameter %s\n", paramName)
 
-	fmt.Fprintln(c.out)
-	fmt.Fprintf(c.out, "Creating security group %s...\n", plan.SGName)
+	return nil
+}
 
-	var resources []fabricastate.ModuleResource
+func (c command) createPrerequisites(ctx context.Context, st *fabricastate.State, plan *workstation.CreatePlan) ([]fabricastate.ModuleResource, error) {
+	fmt.Fprintf(c.out, "\nCreating security group %s...\n", plan.SGName)
+	resources, err := provision.ExecuteStep(ctx, provision.CreateStep{
+		Label: "Security group", TypeName: cloud.TypeAWSEC2SecurityGroup,
+		// Until the instance is recorded, terminate can find the password here even if
+		// the launch succeeds but its subsequent state write fails.
+		Properties:        map[string]string{workstation.SessionPasswordProperty: plan.SessionPasswordParameter},
+		BuildDesiredState: func() ([]byte, error) { return workstation.SGDesiredState(plan) },
+	}, moduleName, plan.AmiID, "provisioning", nil, st, c.out, c.createResource, c.writeState)
+	if err != nil {
+		return nil, fmt.Errorf("creating security group: %w", err)
+	}
+	if !plan.Profile.External() {
+		return c.createIAM(ctx, plan, resources, st)
+	}
 	resources, err = provision.ExecuteStep(ctx, provision.CreateStep{
-		Label:    "Security group",
-		TypeName: cloud.TypeAWSEC2SecurityGroup,
-		BuildDesiredState: func() ([]byte, error) {
-			return workstation.SGDesiredState(plan)
-		},
+		Label: "Instance profile", TypeName: cloud.TypeAWSIAMInstanceProfile, ExternalID: plan.Profile.Name,
 	}, moduleName, plan.AmiID, "provisioning", resources, st, c.out, c.createResource, c.writeState)
 	if err != nil {
-		return provision.AbandonSecureParameter(ctx, c.deleteParameter, paramName, fmt.Errorf("creating security group: %w", err))
+		return nil, fmt.Errorf("recording instance profile: %w", err)
 	}
-	sgID := resources[len(resources)-1].Identifier
+	return resources, nil
+}
 
-	// A referenced profile (workstation.instanceProfile) is recorded, not created.
-	if plan.Profile.External() {
-		resources, err = provision.ExecuteStep(ctx, provision.CreateStep{
-			Label:      "Instance profile",
-			TypeName:   cloud.TypeAWSIAMInstanceProfile,
-			ExternalID: plan.Profile.Name,
-		}, moduleName, plan.AmiID, "provisioning", resources, st, c.out, c.createResource, c.writeState)
-		if err != nil {
-			return provision.AbandonSecureParameter(ctx, c.deleteParameter, paramName, fmt.Errorf("recording instance profile: %w", err))
-		}
-	} else {
-		resources, err = c.createIAM(ctx, plan, resources, st)
-		if err != nil {
-			return provision.AbandonSecureParameter(ctx, c.deleteParameter, paramName, err)
-		}
-	}
-
+func (c command) launch(ctx context.Context, st *fabricastate.State, plan *workstation.CreatePlan, resources []fabricastate.ModuleResource, retry bool) error {
+	sg, _ := stateutil.ResourceByType(st.GetModule(moduleName), cloud.TypeAWSEC2SecurityGroup)
+	paramName := plan.SessionPasswordParameter
 	fmt.Fprintf(c.out, "Creating instance %s...\n", plan.InstanceName)
 	userData, err := workstation.Generate(workstation.UserDataConfig{
 		SessionPasswordParameter: paramName,
@@ -386,17 +397,18 @@ func (c command) applyCreate(ctx context.Context, st *fabricastate.State, plan *
 	// "createNonce"), not as state resources — a drift Get of
 	// AWS::SSM::Parameter would return the secret. Terminate deletes the
 	// recorded name, and a failed create deletes it here.
-	resources, err = provision.ExecuteStep(ctx, provision.CreateStep{
-		Label:    "Instance",
-		TypeName: cloud.TypeAWSEC2Instance,
+	created, err := provision.ExecuteStep(ctx, provision.CreateStep{
+		Label:                       "Instance",
+		TypeName:                    cloud.TypeAWSEC2Instance,
+		ResumesAfterCapacityFailure: true,
 		BuildDesiredState: func() ([]byte, error) {
-			return workstation.InstanceDesiredState(plan, sgID, userData)
+			return workstation.InstanceDesiredState(plan, sg.Identifier, userData)
 		},
 		Properties: map[string]string{
-			"instanceType":             plan.InstanceType,
-			"volumeSize":               strconv.Itoa(plan.VolumeSize),
-			"sessionPasswordParameter": paramName,
-			"createNonce":              plan.CreateNonce,
+			"instanceType":                      plan.InstanceType,
+			"volumeSize":                        strconv.Itoa(plan.VolumeSize),
+			workstation.SessionPasswordProperty: paramName,
+			"createNonce":                       plan.CreateNonce,
 			// Recorded so `fabrica drift --fix` can rebuild the instance:
 			// a "true" value needs the Perforce server address, which state
 			// does not record, so such instances are reported unsupported.
@@ -409,14 +421,16 @@ func (c command) applyCreate(ctx context.Context, st *fabricastate.State, plan *
 		wrapped := fmt.Errorf("creating EC2 instance: %w", err)
 		// The instance exists (volume tagging or the state write failed) and
 		// cloud-init still has to read the password. Terminate deletes it.
-		// Every earlier failure deletes it now.
-		if instanceCreated {
+		if !instanceCreated && errors.Is(err, cloud.ErrInsufficientInstanceCapacity) {
+			return c.recordCapacityFailure(st, plan, resources, wrapped)
+		}
+		if instanceCreated || retry {
 			return wrapped
 		}
 		return provision.AbandonSecureParameter(ctx, c.deleteParameter, paramName, wrapped)
 	}
 
-	c.printPostCreate(plan, resources[len(resources)-1].Identifier)
+	c.printPostCreate(plan, created[len(created)-1].Identifier)
 	return nil
 }
 

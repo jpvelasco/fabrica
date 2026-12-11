@@ -1,11 +1,35 @@
 package workstation
 
 import (
-	"github.com/jpvelasco/fabrica/internal/naming"
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/jpvelasco/fabrica/internal/cloud"
+	"github.com/jpvelasco/fabrica/internal/naming"
+	"github.com/jpvelasco/fabrica/internal/state"
 )
+
+func TestRecordedSessionPassword(t *testing.T) {
+	group := state.ModuleResource{TypeName: cloud.TypeAWSEC2SecurityGroup, Properties: map[string]string{SessionPasswordProperty: "pending"}}
+	instance := state.ModuleResource{TypeName: cloud.TypeAWSEC2Instance, Properties: map[string]string{SessionPasswordProperty: "launched"}}
+	for _, tc := range []struct {
+		name      string
+		resources []state.ModuleResource
+		want      string
+	}{
+		{"empty inventory", nil, ""},
+		{"waiting for capacity", []state.ModuleResource{group}, "pending"},
+		{"launched instance takes precedence", []state.ModuleResource{group, instance}, "launched"},
+		{"legacy instance without a parameter", []state.ModuleResource{group, {TypeName: cloud.TypeAWSEC2Instance}}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := RecordedSessionPassword(&state.ModuleState{Resources: tc.resources}); got != tc.want {
+				t.Errorf("RecordedSessionPassword() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
 
 func TestSessionPasswordParameterARN(t *testing.T) {
 	const nonce = "0123456789abcdef0123456789abcdef"
@@ -124,20 +148,3 @@ func TestNewCreateNonce(t *testing.T) {
 }
 
 var nonceHex = regexp.MustCompile(`^[0-9a-f]{32}$`)
-
-func TestNewSessionPasswordNonce(t *testing.T) {
-	a, err := NewSessionPasswordNonce()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !nonceHex.MatchString(a) {
-		t.Fatalf("nonce %q, want 32 hex chars", a)
-	}
-	b, err := NewSessionPasswordNonce()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if a == b {
-		t.Fatalf("two nonces matched: %q", a)
-	}
-}

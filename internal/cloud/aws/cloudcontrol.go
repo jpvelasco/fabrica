@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -15,6 +16,8 @@ import (
 )
 
 var _ fabricac.ResourceClient = (*resourceClients)(nil)
+
+var capacityErrorCode = regexp.MustCompile(`\b` + fabricac.ErrInsufficientInstanceCapacity.Error() + `\b`)
 
 // Create provisions a new cloud resource and blocks until the operation reaches
 // a terminal state. Blocking keeps callers simple and consistent with existing
@@ -441,6 +444,10 @@ func (c *resourceClients) failedInstanceCreate(ctx context.Context, r *fabricac.
 	}
 	if aws.ToString(ev.Identifier) != "" {
 		return progressEventError(r.TypeName, ev)
+	}
+	// Only a terminal rejection without a physical identifier permits another launch.
+	if r.TypeName == fabricac.TypeAWSEC2Instance && capacityErrorCode.MatchString(aws.ToString(ev.StatusMessage)) {
+		return fmt.Errorf("%w: %w", fabricac.ErrInsufficientInstanceCapacity, progressEventError(r.TypeName, ev))
 	}
 	return c.fallbackVolumeTags(ctx, r, progressEventError(r.TypeName, ev))
 }

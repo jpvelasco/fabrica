@@ -366,6 +366,29 @@ func TestGetSecureParameterDecrypts(t *testing.T) {
 	}
 }
 
+func TestCheckSecureParameterNeverDecrypts(t *testing.T) {
+	for _, tc := range []struct {
+		kind ssmtypes.ParameterType
+		err  error
+		ok   bool
+	}{
+		{ssmtypes.ParameterTypeSecureString, nil, true},
+		{ssmtypes.ParameterTypeString, nil, false},
+		{"", &ssmtypes.ParameterNotFound{}, false},
+	} {
+		m := &mockParameter{getFn: func(_ context.Context, in *ssm.GetParameterInput) (*ssm.GetParameterOutput, error) {
+			if aws.ToBool(in.WithDecryption) {
+				t.Fatal("credential verification requested plaintext")
+			}
+			return &ssm.GetParameterOutput{Parameter: &ssmtypes.Parameter{Type: tc.kind}}, tc.err
+		}}
+		err := testProviderWithParameter(m).CheckSecureParameter(context.Background(), "/test/password")
+		if (err == nil) != tc.ok {
+			t.Errorf("type %q: %v", tc.kind, err)
+		}
+	}
+}
+
 func TestGetSecureParameterNotFound(t *testing.T) {
 	m := &mockParameter{getFn: func(context.Context, *ssm.GetParameterInput) (*ssm.GetParameterOutput, error) {
 		return nil, &smithy.GenericAPIError{Code: "ParameterNotFound", Message: "missing"}

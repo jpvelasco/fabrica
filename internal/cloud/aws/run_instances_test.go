@@ -420,6 +420,37 @@ func TestCreateInstanceWithVolumeTagsReportsLaunchFailures(t *testing.T) {
 	}
 }
 
+func TestCapacityRejectionRequiresDefinitiveLaunchFailure(t *testing.T) {
+	ctx := context.Background()
+	r := &fabricac.Resource{TypeName: fabricac.TypeAWSEC2Instance, DesiredState: json.RawMessage(`{"ImageId":"ami-test","InstanceType":"t3.micro"}`)}
+	rc := &resourceClients{}
+	capacity := fabricac.ErrInsufficientInstanceCapacity
+	api := ccAPIError(capacity.Error())
+	rc.runInstances = func(context.Context, *ec2.RunInstancesInput) (*ec2.RunInstancesOutput, error) { return nil, api }
+	err := rc.createInstanceWithVolumeTags(ctx, r)
+	if !errors.Is(err, capacity) || !errors.Is(err, api) {
+		t.Fatalf("SDK rejection lost its code or cause: %v", err)
+	}
+	denied := ccAPIErrorWithMessage("AccessDenied", "ec2:RunInstances aws:RequestTag/Project")
+	if err := rc.fallbackVolumeTags(ctx, r, denied); !errors.Is(err, capacity) || !errors.Is(err, denied) {
+		t.Fatalf("volume tag fallback lost launch outcome: %v", err)
+	}
+	for _, tc := range []struct {
+		message, id string
+		resumable   bool
+	}{
+		{"EC2 error code: InsufficientInstanceCapacity", "", true},
+		{"EC2 error code: InsufficientInstanceCapacity", "i-present", false},
+		{"InsufficientInstanceCapacityOther", "", false},
+		{"access denied", "", false},
+	} {
+		ev := &cctypes.ProgressEvent{OperationStatus: cctypes.OperationStatusFailed, ErrorCode: cctypes.HandlerErrorCodeGeneralServiceException, StatusMessage: awssdk.String(tc.message), Identifier: awssdk.String(tc.id)}
+		if got := rc.failedInstanceCreate(ctx, r, ev); errors.Is(got, capacity) != tc.resumable {
+			t.Errorf("terminal failure %q, identifier %q: %v", tc.message, tc.id, got)
+		}
+	}
+}
+
 func TestRunInstancesInputRequiresShape(t *testing.T) {
 	if _, err := BuildRunInstancesInput(json.RawMessage(`{"InstanceType":"t3.micro"}`), nil, ""); err == nil {
 		t.Fatal("expected missing ImageId to fail")

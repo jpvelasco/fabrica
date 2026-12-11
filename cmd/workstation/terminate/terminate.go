@@ -57,24 +57,9 @@ func workstationResourceOrder(m *fabricastate.ModuleState, prefix naming.Prefix)
 			out = append(out, cloud.Resource{TypeName: r.TypeName, Identifier: r.Identifier})
 		}
 	}
-	// The DCV session-password SecureString is deleted before the EC2
-	// instance. Its per-create name is recorded in state on the instance
-	// (Properties "sessionPasswordParameter"), not as a state resource — a
-	// drift Get of AWS::SSM::Parameter would return the secret. The instance
-	// record is dropped from state as soon as the instance is deleted, so a
-	// parameter delete that runs after the instance would lose the only name
-	// reference and orphan the SecureString on a failed or interrupted run.
-	// Deleting it first is safe: cloud-init reads it at boot only, and the
-	// operator's copy stays in .fabrica/workstation-credentials.yaml until
-	// the teardown fully completes (the engine removes it last).
-	// Deleting a shared name could remove another instance's password, so
-	// terminate deletes exactly the recorded name and skips when it is absent
-	// (nothing recorded means no secret to clean up). Delete is success when
-	// it is already gone.
-	// The recorded name is validated before it becomes a delete target, so a
-	// malformed name cannot widen the delete to an arbitrary SSM parameter.
-	instRes := byType[cloud.TypeAWSEC2Instance]
-	if r, ok := teardown.RecordedParameter("workstation", instRes.Properties["sessionPasswordParameter"], workstation.SessionPasswordScope(prefix).IsName); ok {
+	// Delete the exact recorded credential before deleting its owner. Validation
+	// prevents a malformed state document from selecting an unrelated parameter.
+	if r, ok := teardown.RecordedParameter("workstation", workstation.RecordedSessionPassword(m), workstation.SessionPasswordScope(prefix).IsName); ok {
 		out = append(out, r)
 	}
 	appendRecorded(cloud.TypeAWSEC2Instance)
@@ -110,7 +95,8 @@ Resources are deleted in dependency order:
 The per-create DCV session password SecureString
 (/<namePrefix>/workstation/<create-nonce>/dcv-password, /fabrica/workstation/...
 by default) is deleted too. Its name is
-recorded in state on the instance, so terminate removes exactly the parameter
+recorded on the instance or, after a capacity rejection, on the retained
+security group. Terminate removes exactly the parameter
 that create stored and skips when none is recorded. A parameter already gone
 is success. After a fully successful teardown, terminate also removes the
 local .fabrica/workstation-credentials.yaml record; a file it cannot remove is

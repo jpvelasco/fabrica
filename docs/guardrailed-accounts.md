@@ -209,6 +209,8 @@ A boundary policy that blocks any of the actions below breaks the affected flow 
 - `ssm:DeleteParameter` (terminate deletes the recorded name)
 - `ssm:AddTagsToResource` (the parameter is tagged `ManagedBy=fabrica`)
 
+A workstation capacity retry also needs `ssm:GetParameter` on the retained DCV parameter. The CLI checks its SecureString type with decryption disabled.
+
 `horde create` and `horde destroy` need the same three actions on `parameter/${prefix}/horde/*/service-token` (create stores a placeholder that cloud-init overwrites; destroy deletes the recorded name). `horde submit` needs `ssm:GetParameter` on it to read the token.
 
 **Operator-side (SDK launch path, `volumeRequestTags`)** — when `volumeRequestTags` is non-empty, create calls `RunInstances` directly and consults `DescribeInstances` to adopt an instance a previous attempt already launched:
@@ -477,6 +479,7 @@ Two statements look odd until you know why:
       "Effect": "Allow",
       "Action": [
         "ssm:PutParameter",
+        "ssm:GetParameter",
         "ssm:DeleteParameter",
         "ssm:AddTagsToResource"
       ],

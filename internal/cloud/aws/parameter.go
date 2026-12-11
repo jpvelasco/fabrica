@@ -25,8 +25,9 @@ import (
 // operator can delete the orphan via AWS Console/CLI — never a blind
 // overwrite of a live instance's secret.
 var (
-	_ fabricac.ParameterStore        = (*awsProvider)(nil)
-	_ fabricac.SecureParameterReader = (*awsProvider)(nil)
+	_ fabricac.ParameterStore           = (*awsProvider)(nil)
+	_ fabricac.SecureParameterReader    = (*awsProvider)(nil)
+	_ fabricac.SecureParameterInspector = (*awsProvider)(nil)
 )
 
 type parameterClient interface {
@@ -93,28 +94,50 @@ func (p *awsProvider) PutSecureParameter(ctx context.Context, param fabricac.Sec
 // GetSecureParameter returns the decrypted SecureString value. The value is
 // never included in an error string.
 func (p *awsProvider) GetSecureParameter(ctx context.Context, name string) (string, error) {
-	name = strings.TrimSpace(name)
-	if name == "" || !strings.HasPrefix(name, "/") {
-		return "", fmt.Errorf("SSM parameter name must be a non-empty hierarchical name starting with /")
-	}
-	cfg, err := p.stateBackendConfig(ctx)
+	param, err := p.getParameter(ctx, name, true)
 	if err != nil {
 		return "", err
 	}
+	if param.Value == nil {
+		return "", fmt.Errorf("SSM parameter %s returned no value", name)
+	}
+	return *param.Value, nil
+}
+
+func (p *awsProvider) CheckSecureParameter(ctx context.Context, name string) error {
+	param, err := p.getParameter(ctx, name, false)
+	if err != nil {
+		return err
+	}
+	if param.Type != ssmtypes.ParameterTypeSecureString {
+		return fmt.Errorf("SSM parameter %s must be a SecureString", name)
+	}
+	return nil
+}
+
+func (p *awsProvider) getParameter(ctx context.Context, name string, decrypt bool) (*ssmtypes.Parameter, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || !strings.HasPrefix(name, "/") {
+		return nil, fmt.Errorf("SSM parameter name must be a non-empty hierarchical name starting with /")
+	}
+	cfg, err := p.stateBackendConfig(ctx)
+	if err != nil {
+		return nil, err
+	}
 	out, err := p.parameterClient(cfg).GetParameter(ctx, &ssm.GetParameterInput{
 		Name:           aws.String(name),
-		WithDecryption: aws.Bool(true),
+		WithDecryption: aws.Bool(decrypt),
 	})
 	if err != nil {
 		if isParameterNotFound(err) {
-			return "", fmt.Errorf("SSM parameter %s: %w", name, fabricac.ErrParameterNotFound)
+			return nil, fmt.Errorf("SSM parameter %s: %w", name, fabricac.ErrParameterNotFound)
 		}
-		return "", fmt.Errorf("reading SSM parameter %s: %w", name, err)
+		return nil, fmt.Errorf("reading SSM parameter %s: %w", name, err)
 	}
-	if out.Parameter == nil || out.Parameter.Value == nil {
-		return "", fmt.Errorf("SSM parameter %s returned no value", name)
+	if out == nil || out.Parameter == nil {
+		return nil, fmt.Errorf("SSM parameter %s returned no value", name)
 	}
-	return *out.Parameter.Value, nil
+	return out.Parameter, nil
 }
 
 // DeleteParameter removes the SecureString. ParameterNotFound is success.

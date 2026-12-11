@@ -140,6 +140,16 @@ func TestResourceOrderUsesRecordedParameterName(t *testing.T) {
 	}
 }
 
+func TestTerminateAfterCapacityFailureDeletesRetainedPasswordFirst(t *testing.T) {
+	m := &fabricastate.ModuleState{Resources: []fabricastate.ModuleResource{
+		{TypeName: cloud.TypeAWSEC2SecurityGroup, Identifier: "sg-retry", Properties: map[string]string{"sessionPasswordParameter": testWSParamName}},
+	}}
+	order := workstationResourceOrder(m, naming.Default)
+	if len(order) != 2 || order[0].TypeName != cloud.TypeAWSSSMParameter || order[0].Identifier != testWSParamName {
+		t.Fatalf("unexpected cleanup order: %v", order)
+	}
+}
+
 // TestResourceOrderSkipsMalformedParameterName pins the guard against a
 // hand-edited or corrupted state entry: a recorded sessionPasswordParameter
 // that is not a well-formed per-create name must be skipped (with a warning)

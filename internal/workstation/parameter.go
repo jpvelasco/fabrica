@@ -3,9 +3,24 @@ package workstation
 import (
 	"fmt"
 
+	"github.com/jpvelasco/fabrica/internal/cloud"
 	"github.com/jpvelasco/fabrica/internal/naming"
 	"github.com/jpvelasco/fabrica/internal/secureparam"
+	"github.com/jpvelasco/fabrica/internal/state"
+	"github.com/jpvelasco/fabrica/internal/stateutil"
 )
+
+// SessionPasswordProperty records the per-create name for launch and teardown.
+const SessionPasswordProperty = "sessionPasswordParameter"
+
+// RecordedSessionPassword returns the parameter name retained for a pending or launched workstation.
+func RecordedSessionPassword(m *state.ModuleState) string {
+	owner, launched := stateutil.ResourceByType(m, cloud.TypeAWSEC2Instance)
+	if !launched {
+		owner, _ = stateutil.ResourceByType(m, cloud.TypeAWSEC2SecurityGroup)
+	}
+	return owner.Properties[SessionPasswordProperty]
+}
 
 // SessionPasswordScope is the name family for the DCV session password. Each
 // create stores the password under its own SecureString
@@ -22,16 +37,6 @@ func SessionPasswordScope(p naming.Prefix) secureparam.Scope {
 // on exactly one DCV session-password parameter ARN and nothing else.
 func SessionPasswordPolicyName(p naming.Prefix) string {
 	return p.For("workstation", "dcv", "password")
-}
-
-// NewSessionPasswordNonce returns a 16-byte random hex nonce to name a
-// per-create session-password parameter. A nonce is used (rather than the
-// instance ID) because cloud-init reads the parameter before the instance
-// exists, so the name must be known at plan time. The nonce is recorded in
-// state on the instance (Properties "sessionPasswordParameter") and in the
-// IAM role ARN, so terminate can delete exactly the parameter it stored.
-func NewSessionPasswordNonce() (string, error) {
-	return secureparam.NewNonce()
 }
 
 // NewCreateNonce returns a 16-byte random hex nonce that names a create: the

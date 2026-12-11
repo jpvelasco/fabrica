@@ -36,5 +36,10 @@ type SecureParameterReader interface {
 	GetSecureParameter(ctx context.Context, name string) (string, error)
 }
 
+// SecureParameterInspector verifies the retained boot credential without decrypting it.
+type SecureParameterInspector interface {
+	CheckSecureParameter(ctx context.Context, name string) error
+}
+
 // ErrParameterNotFound reports that a SecureString does not exist.
 var ErrParameterNotFound = errors.New("SSM parameter not found")

@@ -67,7 +67,7 @@ Guidance, not provisioned: `ci pipeline` prints the CodePipeline path (no CodePi
 
 ## Requirements
 
-- Go 1.26.11+
+- Go 1.26.12+
 - AWS credentials with permissions to create EC2 instances, security groups, S3 buckets, and DynamoDB tables. Studio IAM Identity Center / SSO is supported: set `cloud.aws.profile` to the named SSO profile and run `aws sso login` first. Expired sessions fail with an `aws sso login` hint on create/update/promote/destroy and `fabrica doctor`.
 - IAM permission for `sts:GetCallerIdentity`
 
@@ -452,7 +452,9 @@ Writes Image Builder component + recipe + build guide locally (no AWS calls). Th
 
 #### `fabrica workstation create`
 
-Provisions a NICE DCV cloud workstation: stores the DCV session password in a per-create SSM SecureString (`/fabrica/workstation/<create-nonce>/dcv-password`, never EC2 UserData), creates an EC2 security group (port 8443), an IAM role (`AmazonSSMManagedInstanceCore`, `fabrica-ssm-output`, and `ssm:GetParameter` on that one parameter ARN only) with instance profile, and launches an EC2 instance attached to the profile. The parameter name is recorded in state on the instance (`sessionPasswordParameter`). Cloud-init reads exactly that name with `aws ssm get-parameter` and feeds it to `chpasswd` via a heredoc. The operator source of truth stays `.fabrica/workstation-credentials.yaml` (mode 0600). Terminate deletes exactly the recorded name and skips when none is recorded. A create that fails before the instance exists deletes it too; once the instance exists the parameter stays until terminate. After a fully successful teardown, terminate also removes the local credentials file and warns if it cannot.
+Provisions a NICE DCV cloud workstation: stores the DCV session password in a per-create SSM SecureString (`/fabrica/workstation/<create-nonce>/dcv-password`, never EC2 UserData), creates an EC2 security group (port 8443), an IAM role (`AmazonSSMManagedInstanceCore`, `fabrica-ssm-output`, and `ssm:GetParameter` on that one parameter ARN only) with instance profile, and launches an EC2 instance attached to the profile. State records the parameter name (`sessionPasswordParameter`) on the security group before launch and on the instance after launch. Cloud-init reads exactly that name with `aws ssm get-parameter` and feeds it to `chpasswd` via a heredoc. The operator source of truth stays `.fabrica/workstation-credentials.yaml` (mode 0600). Terminate deletes exactly the recorded name and skips when none is recorded. After a fully successful teardown, terminate also removes the local credentials file and warns if it cannot.
+
+On a fresh create, Fabrica deletes the DCV password parameter if prerequisite setup fails or EC2 rejects the launch for a reason other than insufficient capacity. If EC2 returns `InsufficientInstanceCapacity`, rerun `fabrica workstation create`. Fabrica verifies the recorded security group, IAM resources, and original DCV password parameter, then launches only the missing instance. You can retry with `--instance-type` or select a subnet in another availability zone within the same VPC. To abandon the attempt, run `fabrica workstation terminate`. Partial records from older versions and launches with an uncertain outcome still require cleanup before another create.
 
 Key flags:
 

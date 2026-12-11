@@ -310,17 +310,20 @@ func TestExecuteStepCapacityErrorGetsRemedy(t *testing.T) {
 		typeName string
 		err      error
 		wantHint bool
+		resumes  bool
 	}{
-		{"instance with no capacity", cloud.TypeAWSEC2Instance, capacity, true},
-		{"instance with another error", cloud.TypeAWSEC2Instance, errors.New("UnauthorizedOperation"), false},
-		{"other resource naming the code", "AWS::EC2::SecurityGroup", capacity, false},
+		{"instance with no capacity", cloud.TypeAWSEC2Instance, capacity, true, false},
+		{"resumable launch", cloud.TypeAWSEC2Instance, cloud.ErrInsufficientInstanceCapacity, true, true},
+		{"instance with another error", cloud.TypeAWSEC2Instance, errors.New("UnauthorizedOperation"), false, false},
+		{"other resource naming the code", "AWS::EC2::SecurityGroup", capacity, false, false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			step := CreateStep{
-				Label:             "Instance",
-				TypeName:          tc.typeName,
-				BuildDesiredState: func() ([]byte, error) { return json.Marshal(map[string]any{}) },
+				Label:                       "Instance",
+				TypeName:                    tc.typeName,
+				ResumesAfterCapacityFailure: tc.resumes,
+				BuildDesiredState:           func() ([]byte, error) { return json.Marshal(map[string]any{}) },
 			}
 			_, err := ExecuteStep(context.Background(), step, "m", "v", "s", nil, fabricastate.NewState("", ""), &testWriter{},
 				func(context.Context, *cloud.Resource) error { return tc.err }, func(*fabricastate.State) error { return nil })
@@ -330,6 +333,9 @@ func TestExecuteStepCapacityErrorGetsRemedy(t *testing.T) {
 			got := strings.Contains(err.Error(), "choose a different instance type")
 			if got != tc.wantHint {
 				t.Errorf("remedy present = %v, want %v:\n%v", got, tc.wantHint, err)
+			}
+			if cleanup := strings.Contains(err.Error(), "remove them"); cleanup != (tc.wantHint && !tc.resumes) {
+				t.Errorf("unexpected cleanup guidance: %v", err)
 			}
 		})
 	}
