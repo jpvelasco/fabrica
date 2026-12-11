@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-11
+
+**Feature release.** npm installs the Fabrica binary for your platform. Horde agents can use a larger root volume and run Perforce-backed Unreal jobs. Workstation creation can resume after EC2 rejects a launch for insufficient capacity.
+
 ### Added
 
 - **Dependabot patch and minor PRs enable auto-merge (#773).** A new `dependabot-auto-merge` workflow turns on squash auto-merge for Dependabot PRs whose update type is patch or minor, so they land once every required check passes; it never merges directly and does not change the `protect-main` ruleset. Majors, and any PR that edits `release.yml` or another workflow that runs `npm publish`, are left for a human, because those publish with OIDC trusted publishing and provenance. A test pins those properties.
@@ -14,13 +18,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **The npm package ships the binary as per-platform optional dependencies (#769).** `fabrica-cli` no longer runs a `postinstall` script that downloads and extracts a release archive (the Windows ZIP step broke in #691). The binary now arrives in a platform package that npm installs for you (`@devrecon/fabrica-windows-x64` on Windows x64), so `--ignore-scripts` and `allow-scripts` policies no longer matter, nothing is fetched from GitHub at install time, and the launcher refuses to run a binary from a different release. `FABRICA_SKIP_AUTO_DOWNLOAD` and the SHA-256 embedding are gone with the downloader; npm's registry integrity check covers the binary. Maintainer note: the five platform packages need a one-time trusted-publisher setup on npm before the next release. Reinstall without `--omit=optional` if the launcher reports a missing platform package.
+- **The npm package ships the binary as per-platform optional dependencies (#769).** `fabrica-cli` no longer runs a `postinstall` script that downloads and extracts a release archive (the Windows ZIP step broke in #691). The binary now arrives in a platform package that npm installs for you (`@devrecon/fabrica-windows-x64` on Windows x64), so `--ignore-scripts` and `allow-scripts` policies no longer matter, nothing is fetched from GitHub at install time, and the launcher refuses to run a binary from a different release. `FABRICA_SKIP_AUTO_DOWNLOAD` and the SHA-256 embedding are gone with the downloader; npm's registry integrity check covers the binary. Reinstall without `--omit=optional` if the launcher reports a missing platform package.
 - **Dependabot groups follow one convention (#773).** `github.com/aws/*` (minor and patch) forms the `aws-sdk` group, so `smithy-go` rides with the AWS SDK bump instead of opening its own PR. The other Go bumps (minor and patch) form `gomod`. For GitHub Actions, `codeql-action` and `artifact-actions` (upload and download, which must move in lockstep) group every update type, and everything else forms `actions` for minor and patch. Majors outside those two stay ungrouped so an API break is reviewed alone, and security updates still arrive as individual PRs. This replaces the single catch-all group per ecosystem that the hardening baseline wrote.
+- **Building Fabrica from source requires Go 1.26.12 or later.** The release uses the patched Go standard library.
 
 ### Fixed
 
 - **Ctrl+C now ends the two remaining fixed waits at once (#771).** The Cloud Control create poll and the Helix Core reachability check after `perforce restore` slept a bare two seconds that ignored cancellation. Both now wait through a context-aware helper, and `forbidigo` fails the lint on any new bare `time.Sleep` outside a documented `//nolint:forbidigo`.
-- **A create that fails on `InsufficientInstanceCapacity` now says what to do about it (#759).** The instance step names the transient cause with the remedies (retry later, a different instance type, or a subnet in another availability zone), and a re-run against the resulting partial module says that only the instance is missing and gives the same advice, instead of only naming the cleanup command. This applies to every module that launches a single instance. Resuming the create without the terminate-and-recreate round trip is not done yet; #759 stays open for it.
+- **Workstation creation can resume after an EC2 capacity rejection (#759).** When EC2 returns `InsufficientInstanceCapacity` before creating the instance, rerun `fabrica workstation create`. Fabrica verifies the retained security group, IAM profile and original DCV password parameter, then launches only the missing instance. You can select a different instance type or a subnet in another availability zone in the same VPC. Other single-instance modules also report the available recovery options.
 - **`horde destroy` no longer leaves the coordinator's root volume behind (#758).** The coordinator launched with `DeleteOnTermination=false` on its root device, so every create/destroy cycle leaked an `available` volume (100 GiB gp3 by default) that kept billing and still held the MongoDB data and Horde configuration, while the confirmation said the data was permanently deleted. The root volume is now deleted with the instance. **Coordinators created before this change keep the retained root**, and destroying one still leaves a volume: find it with `aws ec2 describe-volumes --filters Name=status,Values=available Name=tag:FabricaModule,Values=horde` and delete it when you no longer need the data. A rebuild (`drift --fix`) of a missing coordinator uses the new setting.
 - **`horde agents approve` reports an IAM denial instead of blaming a healthy coordinator (#762).** Every Run Command failure read "confirm the coordinator is running and its SSM agent is online", so a missing `ssm:SendCommand` looked like a coordinator fault. A denied `SendCommand` or `GetCommandInvocation` now names the action, the instance, and the AWS error text. A denied `GetCommandInvocation` also fails on the first call; it used to retry until the 15 minute wait expired. Other failures keep the coordinator checklist and still omit the coordinator's output from the message. The guardrailed-accounts policy now scopes `FabricaSSMRunner` to instances tagged `ManagedBy=fabrica` (split into instance, document, and result statements) instead of `instance/*`; a policy already granting `instance/*` keeps working, but is broader than Fabrica needs.
 
@@ -634,7 +639,8 @@ backup/restore, and Distributed DDC V1 (single home-region).
   status table includes `ddc` and accurate Perforce command surface; badges
   no longer use placeholder Codecov tokens.
 
-[Unreleased]: https://github.com/jpvelasco/fabrica/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/jpvelasco/fabrica/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/jpvelasco/fabrica/releases/tag/v0.9.0
 [0.8.0]: https://github.com/jpvelasco/fabrica/compare/v0.7.2...v0.8.0
 [0.7.2]: https://github.com/jpvelasco/fabrica/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/jpvelasco/fabrica/compare/v0.7.0...v0.7.1

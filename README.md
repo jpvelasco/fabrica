@@ -26,9 +26,13 @@ status, tear down — with typed-phrase confirmations and recoverable partial st
 
 ## Current Status
 
-**Current stable: v0.8.0** (2026-11-23). Feature release that adds pre-created
+**Current stable: v0.9.0** (2026-12-11). npm installs a platform-specific binary.
+Horde agents support configurable root volumes and Perforce-backed Unreal jobs.
+Workstation creation can resume after an EC2 capacity rejection.
+
+v0.8.0 (2026-11-23) added pre-created
 instance profiles, a resource name prefix, a VPC Block Public Access preflight, and a
-generated Horde agent AMI, and fixes Horde 5.8 job submission. v0.7.2
+generated Horde agent AMI, and fixed Horde 5.8 job submission. v0.7.2
 (2026-11-16) updated the AWS SDK group. v0.7.1 (2026-11-15) fixed
 `npm install -g fabrica-cli` on Windows
 under PowerShell 7. v0.7.0
