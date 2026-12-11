@@ -72,8 +72,10 @@ per-create name /<namePrefix>/workstation/<create-nonce>/dcv-password
 concurrent create cannot clobber another instance's password. Cloud-init
 reads it with aws ssm get-parameter; the instance role may ssm:GetParameter
 on that parameter ARN only. .fabrica/workstation-credentials.yaml stays the
-operator source of truth. The name is recorded in state on the instance, and
-terminate deletes that recorded name.
+operator source of truth. State records the parameter name on the security
+group before launch and on the instance after launch. Terminate deletes that
+recorded name. On a fresh create, setup failures before launch and launch
+rejections for reasons other than insufficient capacity delete the parameter.
 
 If EC2 reports InsufficientInstanceCapacity before launching the instance,
 create retains the prerequisites and the original DCV password. Run create
@@ -396,8 +398,9 @@ func (c command) launch(ctx context.Context, st *fabricastate.State, plan *works
 	// AWS::SSM::Parameter would return the secret. Terminate deletes the
 	// recorded name, and a failed create deletes it here.
 	created, err := provision.ExecuteStep(ctx, provision.CreateStep{
-		Label:    "Instance",
-		TypeName: cloud.TypeAWSEC2Instance,
+		Label:                       "Instance",
+		TypeName:                    cloud.TypeAWSEC2Instance,
+		ResumesAfterCapacityFailure: true,
 		BuildDesiredState: func() ([]byte, error) {
 			return workstation.InstanceDesiredState(plan, sg.Identifier, userData)
 		},
@@ -418,7 +421,6 @@ func (c command) launch(ctx context.Context, st *fabricastate.State, plan *works
 		wrapped := fmt.Errorf("creating EC2 instance: %w", err)
 		// The instance exists (volume tagging or the state write failed) and
 		// cloud-init still has to read the password. Terminate deletes it.
-		// Every earlier failure deletes it now.
 		if !instanceCreated && errors.Is(err, cloud.ErrInsufficientInstanceCapacity) {
 			return c.recordCapacityFailure(st, plan, resources, wrapped)
 		}

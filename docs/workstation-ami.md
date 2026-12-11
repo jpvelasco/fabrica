@@ -305,7 +305,7 @@ a fully successful teardown (both standalone and via `destroy --all`); a file
 it cannot remove is reported as a warning so the operator can delete it by
 hand. The value is not placed in UserData, Cloud
 Control desired state, or module state. State records the parameter name
-only (`sessionPasswordParameter` on the instance or, after a capacity rejection, on the retained security group).
+only (`sessionPasswordParameter` on the security group before launch and on the instance after launch).
 
 Cloud-init runs `aws ssm get-parameter --with-decryption` (installing
 `awscli` when the AMI does not already have it) and feeds the value to
@@ -325,7 +325,9 @@ the password. The script never enables `set -x`.
 in `/var/log/cloud-init-output.log`.
 
 `workstation terminate` deletes exactly the name recorded in state and
-skips the deletion when nothing is recorded. Terminate deletes the password parameter first so a retry can still find its name after an interruption. A missing parameter counts as a successful deletion. After an EC2 capacity rejection, create retains the original SecureString and local credentials for another launch. Run `fabrica workstation create` to retry, or `fabrica workstation terminate` to clean up. Successful termination also removes the local credentials file.
+skips the deletion when nothing is recorded. Terminate deletes the password parameter first so a retry can still find its name after an interruption. A missing parameter counts as a successful deletion. Successful termination also removes the local credentials file.
+
+On a fresh create, Fabrica deletes the SecureString if prerequisite setup fails or EC2 rejects the launch for a reason other than insufficient capacity. After a capacity rejection, Fabrica retains the original SecureString and local credentials. Run `fabrica workstation create` to retry the launch, or `fabrica workstation terminate` to clean up.
 
 HTTPS 200 on 8443 is **not** proof the session setup ran — `dcvserver` starts
 and serves even when cloud-init aborts. Verify the session over SSM (or

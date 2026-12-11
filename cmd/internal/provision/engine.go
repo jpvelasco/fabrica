@@ -20,12 +20,12 @@ var capacityCode = cloud.ErrInsufficientInstanceCapacity.Error()
 // of capacity, or "" for any other failure. Capacity errors are transient and
 // common for GPU types, so retrying or changing the type or zone usually
 // works; the plain error names none of that.
-func capacityHint(module, typeName string, err error) string {
-	if typeName != cloud.TypeAWSEC2Instance || !strings.Contains(err.Error(), capacityCode) {
+func (step CreateStep) capacityHint(err error) string {
+	if step.TypeName != cloud.TypeAWSEC2Instance || !strings.Contains(err.Error(), capacityCode) {
 		return ""
 	}
 	hint := "\n" + capacityCode + " is usually transient: retry later, choose a different instance type, or use a subnet in another availability zone."
-	if module == "workstation" && errors.Is(err, cloud.ErrInsufficientInstanceCapacity) {
+	if step.ResumesAfterCapacityFailure && errors.Is(err, cloud.ErrInsufficientInstanceCapacity) {
 		return hint
 	}
 	return hint + " The resources created before this step stay recorded; remove them with the module's destroy or terminate command before you create again."
@@ -45,6 +45,9 @@ type CreateStep struct {
 	ResourceIdentifier func(created *cloud.Resource) string
 	// Properties are optional properties to store in the module resource state.
 	Properties map[string]string
+	// ResumesAfterCapacityFailure means the caller handles a definite capacity
+	// rejection and supplies its own recovery instructions.
+	ResumesAfterCapacityFailure bool
 	// ReuseExisting, when true, reuses a resource of the same type already
 	// recorded for the module instead of creating it again.
 	ReuseExisting bool
@@ -107,7 +110,7 @@ func ExecuteStep(
 		DesiredState: desiredState,
 	}
 	if err := createResource(ctx, res); err != nil {
-		return nil, fmt.Errorf("%s: %w%s", step.Label, err, capacityHint(moduleName, step.TypeName, err))
+		return nil, fmt.Errorf("%s: %w%s", step.Label, err, step.capacityHint(err))
 	}
 
 	identifier := res.Identifier
