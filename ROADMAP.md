@@ -30,7 +30,9 @@ These govern every structural decision and carry across all phases.
 
 ## Current Status
 
-**Current stable: v0.9.0** (2026-12-11). npm installs a platform-specific binary.
+**Current stable: v0.9.1** (2026-12-12). Maintainers can refresh coverage on demand from `main`, including the macOS report.
+
+v0.9.0 (2026-12-11) introduced platform-specific binary packages for npm.
 Horde agents support configurable root volumes and Perforce-backed Unreal jobs.
 Workstation creation can resume after an EC2 capacity rejection.
 

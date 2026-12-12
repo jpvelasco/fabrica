@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-12
+
+**Patch release.** Maintainers can refresh coverage reports after a Dependabot auto-merge.
+
+### Changed
+
+- **On-demand coverage (#800, #801).** Running the CI workflow manually on `main` refreshes Codecov coverage for Linux, Windows, and macOS and sends the Linux coverage report to Codacy. The redundant Codacy forwarding workflow has been removed.
+
+### Fixed
+
+- **macOS coverage uploads (#803).** The Codecov upload job selects Python 3.13 so it can install its parser and submit the macOS report.
+
 ## [0.9.0] - 2026-12-11
 
 **Feature release.** npm installs the Fabrica binary for your platform. Horde agents can use a larger root volume and run Perforce-backed Unreal jobs. Workstation creation can resume after EC2 rejects a launch for insufficient capacity.
@@ -639,7 +651,8 @@ backup/restore, and Distributed DDC V1 (single home-region).
   status table includes `ddc` and accurate Perforce command surface; badges
   no longer use placeholder Codecov tokens.
 
-[Unreleased]: https://github.com/jpvelasco/fabrica/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/jpvelasco/fabrica/compare/v0.9.1...HEAD
+[0.9.1]: https://github.com/jpvelasco/fabrica/releases/tag/v0.9.1
 [0.9.0]: https://github.com/jpvelasco/fabrica/releases/tag/v0.9.0
 [0.8.0]: https://github.com/jpvelasco/fabrica/compare/v0.7.2...v0.8.0
 [0.7.2]: https://github.com/jpvelasco/fabrica/compare/v0.7.1...v0.7.2
