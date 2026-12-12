@@ -5,6 +5,7 @@ on:
     branches: ["main"]
   pull_request:
     branches: ["main"]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -54,10 +55,10 @@ jobs:
   build:
     name: Build
     strategy:
-      # Full 3-OS matrix on push to the default branch; PRs skip macOS (10x minutes
-      # on the free tier) — Linux + Windows already cover the cross-platform risk.
+      # Include macOS for pushes and manual runs on main. Other runs use
+      # Linux and Windows to conserve runner minutes.
       matrix:
-        os: ${{ github.event_name == 'push' && fromJSON('["ubuntu-latest", "windows-latest", "macos-latest"]') || fromJSON('["ubuntu-latest", "windows-latest"]') }}
+        os: ${{ (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) && fromJSON('["ubuntu-latest", "windows-latest", "macos-latest"]') || fromJSON('["ubuntu-latest", "windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -71,9 +72,9 @@ jobs:
     name: Test
     strategy:
       fail-fast: false  # one leg failing must not cancel the others' coverage uploads
-      # Full 3-OS matrix on push to the default branch; PRs skip macOS to conserve minutes.
+      # Pushes and manual runs on main produce a report for each coverage-upload OS.
       matrix:
-        os: ${{ github.event_name == 'push' && fromJSON('["ubuntu-latest", "windows-latest", "macos-latest"]') || fromJSON('["ubuntu-latest", "windows-latest"]') }}
+        os: ${{ (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) && fromJSON('["ubuntu-latest", "windows-latest", "macos-latest"]') || fromJSON('["ubuntu-latest", "windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
@@ -134,10 +135,10 @@ jobs:
           fail_ci_if_error: false
       # Hand the reports to the privileged upload jobs as artifacts. The test
       # job runs untrusted PR code, so it holds no OIDC token and no Codacy
-      # token — the coverage-upload and codacy-upload jobs run only on the
-      # trusted default-branch push and pick these up there.
+      # token. Both upload jobs consume these artifacts on pushes and manual
+      # runs on main.
       - name: Save coverage report
-        if: github.event_name == 'push'
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: coverage-${{ matrix.os }}
@@ -148,11 +149,11 @@ jobs:
 
   # Codecov upload, split out of the test job so the OIDC token
   # (id-token: write) is never granted to a job that runs untrusted PR code.
-  # Runs only on the trusted default-branch push. Public PR head reports
+  # Runs only on pushes and manual runs on main. Public PR head reports
   # upload without credentials from the test job above.
   coverage-upload:
     name: Coverage upload
-    if: github.event_name == 'push'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: test
     runs-on: ${{ matrix.os }}
     strategy:
@@ -226,13 +227,12 @@ jobs:
             exit 1
           fi
 
-  # Codacy upload, moved out of the privileged workflow_run forwarder into a
-  # push-only job here. Runs only on the trusted default-branch push and reads
-  # the token from the `codacy` environment, which should be restricted to the
-  # default branch (see GITHUB_SETTINGS.md) so PRs can never reach the secret.
+  # Pushes and manual runs on main upload to Codacy using the token from the
+  # `codacy` environment. Restrict that environment to the default branch
+  # (see GITHUB_SETTINGS.md) so PRs can never reach the secret.
   codacy-upload:
     name: Codacy upload
-    if: github.event_name == 'push'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: test
     runs-on: ubuntu-latest
     environment: codacy
