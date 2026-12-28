@@ -189,7 +189,7 @@ func TestBuildRecipeUsesRootDeviceFlag(t *testing.T) {
 // check's error and does not write the recipe.
 func TestBuildRunRefusesUnencryptedRecipe(t *testing.T) {
 	dir := t.TempDir()
-	real := buildCommand{}
+	realCmd := buildCommand{}
 	c := buildCommand{
 		out:      io.Discard,
 		cfg:      BuildConfig{BaseImage: defaultBaseImage, Region: "us-west-2", Name: "x", OutputDir: dir, RootDevice: defaultRootDevice},
@@ -204,7 +204,7 @@ func TestBuildRunRefusesUnencryptedRecipe(t *testing.T) {
 			if name == "image-builder.json.tmpl" {
 				return []byte(`{"blockDeviceMappings":[{"deviceName":"/dev/sda1","ebs":{"encrypted":false}}]}`), nil
 			}
-			return real.render(name, data)
+			return realCmd.render(name, data)
 		},
 	}
 	err := c.run()

@@ -86,9 +86,9 @@ func violation(key, name string) string {
 	return lengthViolation(name, 255, "resource")
 }
 
-func lengthViolation(name string, max int, what string) string {
-	if len(name) > max {
-		return what + " name " + name + " is longer than " + strconv.Itoa(max)
+func lengthViolation(name string, maxLength int, what string) string {
+	if len(name) > maxLength {
+		return what + " name " + name + " is longer than " + strconv.Itoa(maxLength)
 	}
 	return ""
 }
@@ -110,8 +110,8 @@ func sgViolation(name string) string {
 	return lengthViolation(name, 255, "security group")
 }
 
-func patternViolation(name string, pattern *regexp.Regexp, max int, what string) string {
-	if msg := lengthViolation(name, max, what); msg != "" {
+func patternViolation(name string, pattern *regexp.Regexp, maxLength int, what string) string {
+	if msg := lengthViolation(name, maxLength, what); msg != "" {
 		return msg
 	}
 	if !pattern.MatchString(name) {
