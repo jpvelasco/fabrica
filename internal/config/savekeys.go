@@ -78,10 +78,11 @@ func configFilePath(path string) string {
 	return path
 }
 
-// writeConfigFile writes config bytes with project-config permissions.
-// fabrica.yaml is non-secret project config (not credentials).
+// writeConfigFile writes config bytes with owner-only permissions.
+// fabrica.yaml is non-secret project config (not credentials); 0600 keeps it
+// unreadable to other local users.
 func writeConfigFile(path string, data []byte) error {
-	if err := os.WriteFile(path, data, 0644); err != nil { // #nosec G306 -- project config file, not secrets
+	if err := os.WriteFile(path, data, 0600); err != nil {
 		return fmt.Errorf("writing config %s: %w", path, err)
 	}
 	return nil
